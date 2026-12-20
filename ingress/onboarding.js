@@ -22,9 +22,17 @@ export function registerOnboardingRoute(app, adminPool, { limiter = createRateLi
       const systemPrompt = body.system_prompt == null || body.system_prompt === '' ? DEFAULT_PROMPT : str(body.system_prompt, 8000);
       const planCode = body.plan_code ?? 'starter';
       const status = body.subscription_status ?? 'active';
+      // Billing contact (optional): owner's WhatsApp for reminders / past-due notices, email for Flutterwave checkout.
+      const billingWaId = body.billing_contact_wa_id == null || body.billing_contact_wa_id === ''
+        ? null : String(body.billing_contact_wa_id).replace(/[\s+()-]/g, '');
+      const billingEmail = body.billing_email == null || body.billing_email === '' ? null : str(body.billing_email, 254);
+      const billingLanguage = body.billing_language ?? 'fr';
 
       if (!businessName || !phoneNumberId || !displayPhone || !systemPrompt ||
-          !Object.hasOwn(PLAN_QUOTAS, planCode) || !ONBOARD_STATUSES.includes(status)) {
+          !Object.hasOwn(PLAN_QUOTAS, planCode) || !ONBOARD_STATUSES.includes(status) ||
+          (billingWaId !== null && !/^[1-9][0-9]{7,14}$/.test(billingWaId)) ||
+          (body.billing_email != null && body.billing_email !== '' && (!billingEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(billingEmail))) ||
+          !['fr', 'en'].includes(billingLanguage)) {
         return res.status(400).json({ error: 'Invalid input' });
       }
 
@@ -33,9 +41,11 @@ export function registerOnboardingRoute(app, adminPool, { limiter = createRateLi
         client = await adminPool.connect();
         await client.query('BEGIN');
         const tenant = (await client.query(
-          `INSERT INTO tenants (business_name, plan_code, subscription_status, system_prompt, monthly_ai_reply_quota, ai_replies_used)
-           VALUES ($1,$2,$3,$4,$5,0) RETURNING id, business_name, plan_code, subscription_status, monthly_ai_reply_quota`,
-          [businessName, planCode, status, systemPrompt, PLAN_QUOTAS[planCode]]
+          `INSERT INTO tenants (business_name, plan_code, subscription_status, system_prompt, monthly_ai_reply_quota, ai_replies_used,
+                                billing_contact_wa_id, billing_email, billing_language)
+           VALUES ($1,$2,$3,$4,$5,0,$6,$7,$8)
+           RETURNING id, business_name, plan_code, subscription_status, monthly_ai_reply_quota, billing_contact_wa_id, billing_email, billing_language`,
+          [businessName, planCode, status, systemPrompt, PLAN_QUOTAS[planCode], billingWaId, billingEmail, billingLanguage]
         )).rows[0];
         const phone = (await client.query(
           `INSERT INTO wa_phone_numbers (tenant_id, phone_number_id, display_phone_number, is_active)

@@ -261,8 +261,8 @@ $PSQL -f db/03_tenants_quota_billing.sql
 $PSQL -f db/04_billing_notifications.sql
 # 5. Retention procedure + pg_cron job (creates the pg_cron extension)
 $PSQL -f db/05_retention_cleanup.sql
-# 8. Per-tenant WhatsApp tokens (only needed for clients on their own Meta Business; harmless otherwise)
-$PSQL -f db/08_tenant_whatsapp_tokens.sql
+# Per-tenant WhatsApp tokens (run after 06-08; only needed for clients on their own Meta Business; harmless otherwise)
+$PSQL -f db/09_tenant_whatsapp_tokens.sql
 ```
 
 Grants the migrations don't cover (base tables and the admin role):

@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node ingress/server.js",
     "test": "node --test tests/unit/*.test.js",
-    "check": "node --check ingress/server.js && node --check ingress/pipeline.js && node --check ingress/lib/media.js && node --check ingress/lib/transcriber.js && node --check ingress/billing-webhook.js && node --check ingress/billing-prepaid.js && node --check ingress/onboarding.js && node --check ingress/portal.js && node --check ingress/whatsapp-tokens-admin.js && node --check ingress/lib/wa-tokens.js && node --check ingress/lib/security.js && node --check ingress/lib/queue.js && node --check public/onboarding.js && node --check public/portal.js"
+    "check": "node --check ingress/server.js && node --check ingress/pipeline.js && node --check ingress/lib/media.js && node --check ingress/lib/transcriber.js && node --check ingress/billing-webhook.js && node --check ingress/billing-prepaid.js && node --check ingress/billing-checkout.js && node --check ingress/billing-notices.js && node --check ingress/onboarding.js && node --check ingress/portal.js && node --check ingress/whatsapp-tokens-admin.js && node --check ingress/lib/wa-tokens.js && node --check ingress/lib/security.js && node --check ingress/lib/queue.js && node --check public/onboarding.js && node --check public/portal.js"
   },
   "dependencies": {
     "express": "^4.21.2",

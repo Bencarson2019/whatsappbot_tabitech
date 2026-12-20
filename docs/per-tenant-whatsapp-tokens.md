@@ -23,7 +23,7 @@ Not supported: a client running **their own Meta app** with its own webhook. Tho
 
 ## Setup
 
-1. Run `db/08_tenant_whatsapp_tokens.sql` (after `00` and `03`). It creates `tenant_wa_credentials` with FORCE RLS:
+1. Run `db/09_tenant_whatsapp_tokens.sql` (after `00` and `03`). It creates `tenant_wa_credentials` with FORCE RLS:
    `wa_bot_runtime` can read only the current tenant's ciphertext columns; `wa_admin` can write.
 2. Generate an encryption key and add it to `/etc/whatsappbot/app.env`, then restart:
    ```bash

@@ -9,6 +9,8 @@ import { createTranscriberFromEnv } from './lib/transcriber.js';
 import { DEFAULT_MEDIA_HOSTS } from './lib/media.js';
 import { createPipeline, parseWebhookPayload } from './pipeline.js';
 import { registerBillingWebhook } from './billing-webhook.js';
+import { registerCheckoutRoutes } from './billing-checkout.js';
+import { createBillingNoticeSender } from './billing-notices.js';
 import { registerOnboardingRoute } from './onboarding.js';
 import { registerPortalRoutes } from './portal.js';
 import { registerWhatsAppTokenRoutes } from './whatsapp-tokens-admin.js';
@@ -143,7 +145,31 @@ app.post('/webhooks/whatsapp', webhookLimiter, express.raw({ type: '*/*', limit:
 });
 
 if (BILLING_DATABASE_URL) {
-  registerBillingWebhook(app, new Pool({ connectionString: BILLING_DATABASE_URL }));
+  const billingPool = new Pool({ connectionString: BILLING_DATABASE_URL });
+  const billing = registerBillingWebhook(app, billingPool);
+  const checkout = registerCheckoutRoutes(app, billingPool, billing);
+  const { BILLING_NOTICE_PHONE_NUMBER_ID, BILLING_REMINDER_DAYS = '3', BILLING_PAST_DUE_COOLDOWN_HOURS = '72' } = process.env;
+  // Notices go from our own number, so they always use the shared WHATSAPP_TOKEN, never a tenant's token.
+  if (checkout && BILLING_NOTICE_PHONE_NUMBER_ID && WHATSAPP_TOKEN) {
+    createBillingNoticeSender({
+      pool: billingPool,
+      checkout,
+      config: {
+        phoneNumberId: BILLING_NOTICE_PHONE_NUMBER_ID,
+        whatsappToken: WHATSAPP_TOKEN,
+        graphVersion: GRAPH_API_VERSION,
+        reminderDays: Number(BILLING_REMINDER_DAYS),
+        cooldownHours: Number(BILLING_PAST_DUE_COOLDOWN_HOURS),
+        templates: {
+          renewal_reminder: process.env.BILLING_TEMPLATE_RENEWAL || 'billing_renewal_reminder',
+          past_due: process.env.BILLING_TEMPLATE_PAST_DUE || 'billing_paused_notice'
+        }
+      }
+    }).start();
+    console.log('billing notices: on');
+  } else {
+    console.log('billing notices: off (needs PAY_LINK_SECRET, PUBLIC_BASE_URL, BILLING_NOTICE_PHONE_NUMBER_ID and WHATSAPP_TOKEN)');
+  }
 }
 if (ADMIN_API_TOKEN) {
   if (ADMIN_DATABASE_URL) {
