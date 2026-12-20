@@ -12,6 +12,9 @@
     <input name="business_name" required placeholder="Business name"/>
     <input name="phone_number_id" required placeholder="phone_number_id"/>
     <input name="display_phone_number" required placeholder="+237..."/>
+    <input name="billing_contact_wa_id" inputmode="tel" placeholder="Owner WhatsApp for billing notices, e.g. 2376XXXXXXXX (optional)"/>
+    <input name="billing_email" type="email" placeholder="Billing email, needed for Flutterwave (optional)"/>
+    <select name="billing_language"><option value="fr" selected>Billing notices in French</option><option value="en">Billing notices in English</option></select>
     <textarea name="system_prompt" required>Concise WhatsApp assistant.</textarea>
     <button type="submit">Provision</button>
   </form>
