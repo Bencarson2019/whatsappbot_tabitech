@@ -1,6 +1,6 @@
 # Flutterwave and Tranzak (Cameroon / CEMAC, XAF)
 
-Endpoints: `POST /webhooks/billing/flutterwave` and `POST /webhooks/billing/tranzak`. Run `db/06_prepaid_mobile_money_billing.sql` first.
+Endpoints: `POST /webhooks/billing/flutterwave` and `POST /webhooks/billing/tranzak`. Run `db/07_prepaid_mobile_money_billing.sql` first.
 
 ## Placeholders to decide
 
@@ -9,8 +9,8 @@ These are working defaults only, not final business decisions:
 | Placeholder | Current value | Where to change it |
 |---|---|---|
 | XAF price per plan | starter 15,000, growth 40,000, pro 120,000 | `BILLING_PLAN_MAP` env var (no code change) |
-| Grace before `past_due` | 3 days | `c_grace` in `db/06_prepaid_mobile_money_billing.sql`, re-run the file |
-| Early payment for another plan | switches plan and quota immediately | `apply_billing_transition` in `db/06` (alternative: apply at next period) |
+| Grace before `past_due` | 3 days | `c_grace` in `db/07_prepaid_mobile_money_billing.sql`, re-run the file |
+| Early payment for another plan | switches plan and quota immediately | `apply_billing_transition` in `db/07` (alternative: apply at next period) |
 
 ## Setup
 

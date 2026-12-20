@@ -10,7 +10,7 @@ Multi-tenant WhatsApp Cloud API + Claude + PostgreSQL (RLS) service.
   3. `03_tenants_quota_billing.sql` tenants, quota, billing transitions, roles `wa_billing_owner` / `wa_billing_webhook` / `wa_maintenance`
   4. `04_billing_notifications.sql` delivery-status tracking and `claim_past_due_notice`
   5. `05_retention_cleanup.sql` batched retention (`PROCEDURE`, commits per batch) scheduled with pg_cron as `wa_maintenance`
-  6. `06_prepaid_mobile_money_billing.sql` Flutterwave/Tranzak pay-per-period renewal (`tranzak` provider, `paid_through`, hourly rollover job)
+  7. `07_prepaid_mobile_money_billing.sql` Flutterwave/Tranzak pay-per-period renewal (`tranzak` provider, `paid_through`, hourly rollover job)
 - `ingress/` Express service (`server.js`, `billing-webhook.js`, `onboarding.js`, `portal.js`)
 - `public/` static pages (external scripts only, for `script-src 'self'`)
 - `tests/smoke-test.sh` webhook smoke test
