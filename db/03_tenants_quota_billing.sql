@@ -19,28 +19,14 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'wa_maintenance') THEN
         CREATE ROLE wa_maintenance LOGIN BYPASSRLS;   -- pg_cron connects as the job user; no password, restrict in pg_hba.conf
     END IF;
+    ALTER ROLE wa_maintenance LOGIN BYPASSRLS;   -- idempotent: fixes a role created earlier as NOLOGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'wa_ingress_router') THEN
         CREATE ROLE wa_ingress_router NOLOGIN;        -- give the ingress login role membership, or ALTER ... LOGIN
     END IF;
 END $$;
 
 -- ---------------------------------------------------------------- tenants
-CREATE TABLE IF NOT EXISTS tenants (
-    id                        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    business_name             TEXT NOT NULL,
-    plan_code                 TEXT NOT NULL DEFAULT 'starter'
-                              CHECK (plan_code IN ('starter', 'growth', 'pro', 'custom')),
-    subscription_status       TEXT NOT NULL DEFAULT 'trialing'
-                              CHECK (subscription_status IN ('trialing', 'active', 'past_due', 'canceled')),
-    system_prompt             TEXT NOT NULL DEFAULT 'You are a concise, helpful WhatsApp assistant.',
-    monthly_ai_reply_quota    INT NOT NULL DEFAULT 1000 CHECK (monthly_ai_reply_quota >= 0),
-    ai_replies_used           INT NOT NULL DEFAULT 0 CHECK (ai_replies_used >= 0),
-    billing_period_start      TIMESTAMPTZ NOT NULL DEFAULT DATE_TRUNC('month', NOW()),
-    billing_period_end        TIMESTAMPTZ NOT NULL DEFAULT (DATE_TRUNC('month', NOW()) + INTERVAL '1 month'),
-    updated_at                TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    created_at                TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CONSTRAINT chk_tenants_billing_window CHECK (billing_period_end > billing_period_start)
-);
+-- The tenants table itself is created in 00_base_schema.sql.
 
 ALTER TABLE tenants
     ADD COLUMN IF NOT EXISTS billing_provider         TEXT,

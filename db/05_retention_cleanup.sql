@@ -10,6 +10,7 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'wa_maintenance') THEN
         CREATE ROLE wa_maintenance LOGIN BYPASSRLS;   -- pg_cron connects as the job user; no password, restrict in pg_hba.conf
     END IF;
+    ALTER ROLE wa_maintenance LOGIN BYPASSRLS;   -- idempotent: fixes a role created earlier as NOLOGIN
 END $$;
 
 -- search_path is pinned on the role, NOT with a SET clause on the procedure: PostgreSQL forbids COMMIT inside a

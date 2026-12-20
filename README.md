@@ -4,6 +4,7 @@ Multi-tenant WhatsApp Cloud API + Claude + PostgreSQL (RLS) service.
 
 ## Layout
 - `db/` ordered SQL migrations (run in order, as an owner/superuser role; `01` contains `CREATE INDEX CONCURRENTLY`, so run it outside a transaction block, e.g. `psql -f`, not `--single-transaction`)
+  0. `00_base_schema.sql` base tables (`tenants`, `wa_phone_numbers`, `wa_contacts`, `wa_messages`, `wa_dead_letters`) with FORCE RLS; harmless on an existing database
   1. `01_composite_fk_migration.sql` composite `(contact_id, tenant_id)` FKs (run `02` first)
   2. `02_pre_migration_audit.sql` audit; run as owner/BYPASSRLS, must return 0 rows
   3. `03_tenants_quota_billing.sql` tenants, quota, billing transitions, roles `wa_billing_owner` / `wa_billing_webhook` / `wa_maintenance`
