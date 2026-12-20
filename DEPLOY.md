@@ -39,8 +39,8 @@ Order of work: [1 VPS](#1-provision-the-vps) → [2 hardening](#2-harden-the-ser
 Read these first. They are not deploy steps; they are things the repo does not yet do.
 
 1. **No base schema migration.** `db/01`–`db/05` alter or reference `wa_contacts`, `wa_messages`,
-   `wa_dead_letters` and `wa_phone_numbers`, but no file creates them. A fresh server needs a
-   `db/00_base_schema.sql` that creates those four tables, enables + forces RLS on the first three with a
+   `wa_dead_letters` and `wa_phone_numbers`, but no file creates them yet. `db/00_base_schema.sql` is coming in
+   PR #1 (migrations). It must create those four tables, enables + forces RLS on the first three with a
    `tenant_id = current_setting('app.current_tenant_id', true)::uuid` policy for `wa_bot_runtime`, adds the
    `UNIQUE (tenant_id, wa_id)` and partial `UNIQUE (tenant_id, wa_message_id)` used by the app's `ON CONFLICT`
    clauses, and allows `failed_stage` values `db_context`, `claude_call`, `whatsapp_send`, `save_reply`.
@@ -242,7 +242,7 @@ manages its own transactions; do not add `--single-transaction` (`01` uses `CREA
 cd /opt/whatsappbot/app
 PSQL="sudo -u postgres psql -d whatsappbot -v ON_ERROR_STOP=1 -X"
 
-# 0. Base tables (see gap 1). Skip only if they already exist.
+# 0. Base tables (db/00 arrives with PR #1, see gap 1). Skip only if they already exist.
 $PSQL -f db/00_base_schema.sql
 
 # 1. Preflight audit. Must print ZERO rows. Runs as superuser, so FORCE RLS can't hide other tenants' rows.
