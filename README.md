@@ -14,11 +14,13 @@ Multi-tenant WhatsApp Cloud API + Claude + PostgreSQL (RLS) service.
   7. `07_prepaid_mobile_money_billing.sql` Flutterwave/Tranzak pay-per-period renewal (`tranzak` provider, `paid_through`, hourly rollover job)
   8. `08_billing_notices.sql` client billing contact, renewal-reminder / past-due notice queue, "Pay now" checkout lookup
   9. `09_tenant_whatsapp_tokens.sql` encrypted per-tenant WhatsApp access tokens (`tenant_wa_credentials`, FORCE RLS)
+  10. `10_dead_letter_retry.sql` retry schedule + lease columns on `wa_dead_letters`, `claim_wa_dead_letters()`, roles `wa_dlq_owner` / `wa_dlq_worker`
 - `ingress/` Express service (`server.js` routes, `pipeline.js` message processing, `billing-webhook.js` + `billing-prepaid.js` (Flutterwave/Tranzak), `billing-checkout.js` ("Pay now" links), `billing-notices.js` (WhatsApp reminders), `onboarding.js`, `portal.js`; `lib/media.js` WhatsApp media download, `lib/transcriber.js` speech-to-text)
 - `public/` static pages (external scripts only, for `script-src 'self'`)
 - `tests/smoke-test.sh` webhook smoke test; `tests/unit/` offline unit tests (`npm test`, mocked network and database)
 - `docs/voice-notes.md` voice-note transcription: flow, provider choice, cost
 - `docs/per-tenant-whatsapp-tokens.md` clients on their own Meta Business / WABA: encrypted per-tenant tokens, admin API, key rotation, Embedded Signup plan
+- `ingress/retry-worker.js` + `ingress/lib/dlq-retry.js` separate process that retries failed messages from `wa_dead_letters`; see `docs/retry-worker.md` (systemd unit, `DLQ_*` settings, role)
 
 ## Database roles
 `wa_bot_runtime` (must pre-exist) is RLS-bound. `wa_ingress_router` is created by `03` if missing and granted `resolve_wa_tenant` and `apply_billing_notification_status`. `wa_maintenance` is LOGIN without a password (pg_cron connects as the job user): allow it only via local `pg_hba.conf`. Billing webhooks should connect as a login role that is a member of `wa_billing_webhook`. Requires PostgreSQL 15+ and pg_cron >= 1.5.
@@ -34,6 +36,6 @@ Voice notes (see `docs/voice-notes.md`): `ELEVENLABS_API_KEY` turns transcriptio
 
 ## Known limitations
 - The portal API is guarded by one shared admin token and takes `tenant_id` from the request: internal use only.
-- Events are processed in memory after the 200 ACK; a crash between ACK and reply loses that reply (Meta will not retry a 200).
+- Events are processed in memory after the 200 ACK; a crash between ACK and reply loses that reply (Meta will not retry a 200). Failures the pipeline catches are retried by the retry worker (`docs/retry-worker.md`).
 - `wa_dead_letters.failed_stage` values `media_download` and `transcription` need `db/06_audio_transcription.sql`.
 - Replies are text only, including replies to voice notes.
