@@ -1,12 +1,12 @@
-// node --test tests/  — no network: provider APIs and Postgres are replaced by fakes.
+// npm test  — no network: provider APIs and Postgres are replaced by fakes.
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import express from 'express';
-import { registerBillingWebhook } from '../ingress/billing-webhook.js';
+import { registerBillingWebhook } from '../../ingress/billing-webhook.js';
 import {
   amountKey, buildPaymentReference, tenantFromReference, verifyFlutterwave, verifyTranzak
-} from '../ingress/billing-prepaid.js';
+} from '../../ingress/billing-prepaid.js';
 
 const TENANT = '3f2b1c9e-8d4a-4b6f-9a2e-1c3d5e7f9a0b';
 const REF = `wab-${TENANT}-abc123def`;
