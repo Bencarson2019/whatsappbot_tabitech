@@ -261,6 +261,8 @@ $PSQL -f db/03_tenants_quota_billing.sql
 $PSQL -f db/04_billing_notifications.sql
 # 5. Retention procedure + pg_cron job (creates the pg_cron extension)
 $PSQL -f db/05_retention_cleanup.sql
+# Per-tenant WhatsApp tokens (run after 06-08; only needed for clients on their own Meta Business; harmless otherwise)
+$PSQL -f db/09_tenant_whatsapp_tokens.sql
 ```
 
 Grants the migrations don't cover (base tables and the admin role):
@@ -403,6 +405,9 @@ META_APP_SECRET=<META_APP_SECRET>
 WHATSAPP_TOKEN=<WHATSAPP_TOKEN>
 WHATSAPP_VERIFY_TOKEN=<WHATSAPP_VERIFY_TOKEN>
 GRAPH_API_VERSION=v26.0
+# Optional: encrypts per-tenant tokens for clients on their own WABA (docs/per-tenant-whatsapp-tokens.md).
+# Generate with: echo "k1:$(openssl rand -base64 32)"  — keep a copy outside the server.
+# WA_TOKEN_KEYS=k1:<BASE64_32_BYTES>
 
 # Anthropic
 ANTHROPIC_API_KEY=<ANTHROPIC_API_KEY>

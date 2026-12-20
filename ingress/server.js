@@ -13,6 +13,8 @@ import { registerCheckoutRoutes } from './billing-checkout.js';
 import { createBillingNoticeSender } from './billing-notices.js';
 import { registerOnboardingRoute } from './onboarding.js';
 import { registerPortalRoutes } from './portal.js';
+import { registerWhatsAppTokenRoutes } from './whatsapp-tokens-admin.js';
+import { createTokenResolver, parseKeyRing } from './lib/wa-tokens.js';
 
 const { Pool } = pg;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -21,6 +23,7 @@ const {
   TRUST_PROXY = '1',
   META_APP_SECRET,
   WHATSAPP_TOKEN,
+  WA_TOKEN_KEYS,
   WHATSAPP_VERIFY_TOKEN,
   GRAPH_API_VERSION = 'v26.0',
   ANTHROPIC_API_KEY,
@@ -38,8 +41,10 @@ const {
   AUDIO_FALLBACK_REPLY
 } = process.env;
 
-if (!META_APP_SECRET || !WHATSAPP_TOKEN || !ANTHROPIC_API_KEY || !DATABASE_URL) {
-  throw new Error('Missing required env vars: META_APP_SECRET, WHATSAPP_TOKEN, ANTHROPIC_API_KEY, DATABASE_URL');
+// WHATSAPP_TOKEN may be left out only when every tenant has its own token (WA_TOKEN_KEYS set).
+const tokenKeyRing = parseKeyRing(WA_TOKEN_KEYS);
+if (!META_APP_SECRET || (!WHATSAPP_TOKEN && !tokenKeyRing) || !ANTHROPIC_API_KEY || !DATABASE_URL) {
+  throw new Error('Missing required env vars: META_APP_SECRET, WHATSAPP_TOKEN (or WA_TOKEN_KEYS), ANTHROPIC_API_KEY, DATABASE_URL');
 }
 
 // runtimePool: wa_bot_runtime (RLS-bound). ingressPool: wa_ingress_router (resolve_wa_tenant / delivery statuses).
@@ -55,10 +60,16 @@ const CSP =
 
 const transcriber = createTranscriberFromEnv(process.env);
 console.log(`voice-note transcription: ${transcriber ? transcriber.name : 'off (voice notes get a "please send text" reply)'}`);
+// Without WA_TOKEN_KEYS no tenant table is read and every tenant uses WHATSAPP_TOKEN, as before.
+const tokenResolver = tokenKeyRing
+  ? createTokenResolver({ runtimePool, keyRing: tokenKeyRing, fallbackToken: WHATSAPP_TOKEN || null })
+  : null;
+console.log(`per-tenant WhatsApp tokens: ${tokenKeyRing ? `on (active key ${tokenKeyRing.activeKeyId})` : 'off (WHATSAPP_TOKEN for every tenant)'}`);
 const { processEvent, processStatus } = createPipeline({
   runtimePool,
   ingressPool,
   transcriber,
+  tokenResolver,
   config: {
     whatsappToken: WHATSAPP_TOKEN,
     graphVersion: GRAPH_API_VERSION,
@@ -138,7 +149,8 @@ if (BILLING_DATABASE_URL) {
   const billing = registerBillingWebhook(app, billingPool);
   const checkout = registerCheckoutRoutes(app, billingPool, billing);
   const { BILLING_NOTICE_PHONE_NUMBER_ID, BILLING_REMINDER_DAYS = '3', BILLING_PAST_DUE_COOLDOWN_HOURS = '72' } = process.env;
-  if (checkout && BILLING_NOTICE_PHONE_NUMBER_ID) {
+  // Notices go from our own number, so they always use the shared WHATSAPP_TOKEN, never a tenant's token.
+  if (checkout && BILLING_NOTICE_PHONE_NUMBER_ID && WHATSAPP_TOKEN) {
     createBillingNoticeSender({
       pool: billingPool,
       checkout,
@@ -156,12 +168,16 @@ if (BILLING_DATABASE_URL) {
     }).start();
     console.log('billing notices: on');
   } else {
-    console.log('billing notices: off (needs PAY_LINK_SECRET, PUBLIC_BASE_URL and BILLING_NOTICE_PHONE_NUMBER_ID)');
+    console.log('billing notices: off (needs PAY_LINK_SECRET, PUBLIC_BASE_URL, BILLING_NOTICE_PHONE_NUMBER_ID and WHATSAPP_TOKEN)');
   }
 }
 if (ADMIN_API_TOKEN) {
   if (ADMIN_DATABASE_URL) {
-    registerOnboardingRoute(app, new Pool({ connectionString: ADMIN_DATABASE_URL }), { limiter: adminLimiter });
+    const adminPool = new Pool({ connectionString: ADMIN_DATABASE_URL });
+    registerOnboardingRoute(app, adminPool, { limiter: adminLimiter });
+    registerWhatsAppTokenRoutes(app, adminPool, {
+      keyRing: tokenKeyRing, tokenResolver, graphVersion: GRAPH_API_VERSION, limiter: adminLimiter
+    });
   }
   registerPortalRoutes(app, runtimePool, { limiter: adminLimiter });
 }
