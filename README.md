@@ -10,6 +10,7 @@ Multi-tenant WhatsApp Cloud API + Claude + PostgreSQL (RLS) service.
   3. `03_tenants_quota_billing.sql` tenants, quota, billing transitions, roles `wa_billing_owner` / `wa_billing_webhook` / `wa_maintenance`
   4. `04_billing_notifications.sql` delivery-status tracking and `claim_past_due_notice`
   5. `05_retention_cleanup.sql` batched retention (`PROCEDURE`, commits per batch) scheduled with pg_cron as `wa_maintenance`
+  6. `06_prepaid_mobile_money_billing.sql` Flutterwave/Tranzak pay-per-period renewal (`tranzak` provider, `paid_through`, hourly rollover job)
 - `ingress/` Express service (`server.js`, `billing-webhook.js`, `onboarding.js`, `portal.js`)
 - `public/` static pages (external scripts only, for `script-src 'self'`)
 - `tests/smoke-test.sh` webhook smoke test
@@ -19,7 +20,7 @@ Multi-tenant WhatsApp Cloud API + Claude + PostgreSQL (RLS) service.
 
 ## Environment
 Required: `META_APP_SECRET`, `WHATSAPP_TOKEN`, `ANTHROPIC_API_KEY`, `DATABASE_URL` (runtime role).
-Optional: `WHATSAPP_VERIFY_TOKEN` (GET handshake), `ANTHROPIC_MODEL`, `INGRESS_DATABASE_URL`, `BILLING_DATABASE_URL` (enables `/webhooks/billing/:provider`, needs `STRIPE_WEBHOOK_SECRET` and/or `PAYSTACK_WEBHOOK_SECRET` and `BILLING_PLAN_MAP`), `ADMIN_API_TOKEN` (+ `ADMIN_DATABASE_URL` for onboarding), `WORKER_CONCURRENCY`, `MAX_QUEUED_EVENTS`.
+Optional: `WHATSAPP_VERIFY_TOKEN` (GET handshake), `ANTHROPIC_MODEL`, `INGRESS_DATABASE_URL`, `BILLING_DATABASE_URL` (enables `/webhooks/billing/:provider`, needs at least one configured provider and `BILLING_PLAN_MAP`; see `docs/billing-mobile-money.md` for Flutterwave and Tranzak), `ADMIN_API_TOKEN` (+ `ADMIN_DATABASE_URL` for onboarding), `WORKER_CONCURRENCY`, `MAX_QUEUED_EVENTS`.
 
 ## Known limitations
 - The portal API is guarded by one shared admin token and takes `tenant_id` from the request: internal use only.
