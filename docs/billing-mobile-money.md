@@ -2,6 +2,16 @@
 
 Endpoints: `POST /webhooks/billing/flutterwave` and `POST /webhooks/billing/tranzak`. Run `db/06_prepaid_mobile_money_billing.sql` first.
 
+## Placeholders to decide
+
+These are working defaults only, not final business decisions:
+
+| Placeholder | Current value | Where to change it |
+|---|---|---|
+| XAF price per plan | starter 15,000, growth 40,000, pro 120,000 | `BILLING_PLAN_MAP` env var (no code change) |
+| Grace before `past_due` | 3 days | `c_grace` in `db/06_prepaid_mobile_money_billing.sql`, re-run the file |
+| Early payment for another plan | switches plan and quota immediately | `apply_billing_transition` in `db/06` (alternative: apply at next period) |
+
 ## Setup
 
 | Variable | Where it comes from |
@@ -11,7 +21,7 @@ Endpoints: `POST /webhooks/billing/flutterwave` and `POST /webhooks/billing/tran
 | `TRANZAK_WEBHOOK_AUTH_KEY` | Auth key set on the Tranzak webhook in the developer portal |
 | `TRANZAK_APP_ID`, `TRANZAK_APP_KEY` | Tranzak developer portal app credentials |
 | `TRANZAK_API_BASE` | Leave unset for live; `https://sandbox.dsapi.tranzak.me` for sandbox |
-| `BILLING_PLAN_MAP` | Add one key per price you sell, `"<CURRENCY>:<amount>"`, e.g. `{"XAF:15000":"starter","XAF:40000":"growth","XAF:120000":"pro"}` |
+| `BILLING_PLAN_MAP` | Add one key per price you sell, `"<CURRENCY>:<amount>"`. **Placeholder prices**, not decided yet: `{"XAF:15000":"starter","XAF:40000":"growth","XAF:120000":"pro"}` |
 
 Register the webhook URL in each dashboard. For Tranzak, use webhooks rather than `callbackUrl` on the payment request (their docs say not to combine them).
 

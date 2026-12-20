@@ -31,7 +31,8 @@ ALTER TABLE billing_events ADD CONSTRAINT chk_billing_events_provider
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS paid_through TIMESTAMPTZ;
 
 -- ---------------------------------------------------------------- rollover
--- Days a prepaid tenant stays 'active' after its period ends unpaid before it becomes 'past_due'.
+-- PLACEHOLDER (to be confirmed): c_grace = how long a prepaid tenant stays 'active' after its period ends unpaid
+-- before it becomes 'past_due'. Change the constant below and re-run this file to adjust.
 -- AI replies stop at billing_period_end anyway (consume_tenant_ai_quota checks NOW() < billing_period_end);
 -- the grace only delays the past_due status and its notice.
 CREATE OR REPLACE FUNCTION rollover_tenant_billing_periods()
@@ -39,7 +40,7 @@ RETURNS BIGINT LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_c
 DECLARE
     v_updated BIGINT := 0;
     v_n       BIGINT;
-    c_grace   CONSTANT INTERVAL := INTERVAL '3 days';
+    c_grace   CONSTANT INTERVAL := INTERVAL '3 days';   -- PLACEHOLDER grace period
 BEGIN
     -- Subscription providers (and trials): roll forward as before; the provider's own renew events correct it.
     UPDATE tenants t
@@ -77,7 +78,8 @@ $$;
 
 -- ---------------------------------------------------------------- apply_billing_transition
 -- Same contract as in 03. Differences, for p_provider IN ('flutterwave', 'tranzak') only:
---   * renew sets plan_code / monthly_ai_reply_quota from the amount paid (the payment is the plan choice);
+--   * renew sets plan_code / monthly_ai_reply_quota from the amount paid (the payment is the plan choice),
+--     immediately even when paid early (PLACEHOLDER behaviour, to be confirmed; alternative: apply at next period);
 --   * renew stacks: paying during a running active period extends paid_through by one month and keeps the
 --     current period and usage; otherwise a new one-month period starts now with usage reset;
 --   * switching between the two prepaid providers is not a subscription_mismatch.
