@@ -1,6 +1,10 @@
 import crypto from 'node:crypto';
 import express from 'express';
 import { UUID_RE, createRateLimiter } from './lib/security.js';
+import {
+  PREPAID_PROVIDERS, TransientError, createFlutterwaveClient, createTranzakClient, resolvePrepaidPayment,
+  verifyFlutterwave, verifyTranzak
+} from './billing-prepaid.js';
 
 const STRIPE_TOLERANCE_SECONDS = 300;
 
@@ -83,22 +87,58 @@ function extract(provider, payload) {
 /**
  * @param app   express app
  * @param pool  pg Pool connected as a role that was granted wa_billing_webhook
- * Env: STRIPE_WEBHOOK_SECRET and/or PAYSTACK_WEBHOOK_SECRET (at least one), BILLING_PLAN_MAP = JSON {"<price or plan id>": "starter|growth|pro"}
+ * @param opts  { env = process.env, fetchImpl = fetch } (overridable for tests)
+ *
+ * Env (each provider is enabled only when all of its variables are set):
+ *   stripe:      STRIPE_WEBHOOK_SECRET
+ *   paystack:    PAYSTACK_WEBHOOK_SECRET
+ *   flutterwave: FLUTTERWAVE_WEBHOOK_HASH (dashboard "secret hash"), FLUTTERWAVE_SECRET_KEY (API re-verification),
+ *                optional FLUTTERWAVE_API_BASE
+ *   tranzak:     TRANZAK_WEBHOOK_AUTH_KEY (webhook auth key), TRANZAK_APP_ID, TRANZAK_APP_KEY,
+ *                optional TRANZAK_API_BASE (https://sandbox.dsapi.tranzak.me for sandbox)
+ *   BILLING_PLAN_MAP = JSON {"<price or plan id>" | "<CURRENCY>:<amount>": "starter|growth|pro"}
+ *     Subscription providers map their price/plan id; prepaid providers map the exact amount paid, e.g. "XAF:15000".
  */
-export function registerBillingWebhook(app, pool) {
-  const secrets = { stripe: process.env.STRIPE_WEBHOOK_SECRET, paystack: process.env.PAYSTACK_WEBHOOK_SECRET };
+export function registerBillingWebhook(app, pool, { env = process.env, fetchImpl = fetch } = {}) {
+  const secrets = {
+    stripe: env.STRIPE_WEBHOOK_SECRET,
+    paystack: env.PAYSTACK_WEBHOOK_SECRET,
+    flutterwave: env.FLUTTERWAVE_WEBHOOK_HASH && env.FLUTTERWAVE_SECRET_KEY ? env.FLUTTERWAVE_WEBHOOK_HASH : undefined,
+    tranzak: env.TRANZAK_WEBHOOK_AUTH_KEY && env.TRANZAK_APP_ID && env.TRANZAK_APP_KEY ? env.TRANZAK_WEBHOOK_AUTH_KEY : undefined
+  };
   const enabled = Object.keys(secrets).filter((p) => secrets[p]);
-  if (!enabled.length) throw new Error('Billing webhook enabled but neither STRIPE_WEBHOOK_SECRET nor PAYSTACK_WEBHOOK_SECRET is set');
-  for (const p of Object.keys(secrets)) if (!secrets[p]) console.warn(`billing: ${p} webhook disabled (no secret configured)`);
+  if (!enabled.length) throw new Error('Billing webhook enabled but no billing provider is fully configured');
+  for (const p of Object.keys(secrets)) if (!secrets[p]) console.warn(`billing: ${p} webhook disabled (not configured)`);
+
+  const clients = {
+    flutterwave: secrets.flutterwave
+      ? createFlutterwaveClient({ secretKey: env.FLUTTERWAVE_SECRET_KEY, baseUrl: env.FLUTTERWAVE_API_BASE || undefined, fetchImpl })
+      : null,
+    tranzak: secrets.tranzak
+      ? createTranzakClient({ appId: env.TRANZAK_APP_ID, appKey: env.TRANZAK_APP_KEY, baseUrl: env.TRANZAK_API_BASE || undefined, fetchImpl })
+      : null
+  };
 
   let planMap = {};
   try {
-    planMap = JSON.parse(process.env.BILLING_PLAN_MAP || '{}');
+    planMap = JSON.parse(env.BILLING_PLAN_MAP || '{}');
   } catch {
     throw new Error('BILLING_PLAN_MAP must be valid JSON');
   }
+  if (PREPAID_PROVIDERS.some((p) => secrets[p]) && !Object.keys(planMap).some((k) => /^[A-Z]{3}:\d/.test(k))) {
+    console.warn('billing: Flutterwave/Tranzak enabled but BILLING_PLAN_MAP has no "<CURRENCY>:<amount>" keys; payments will be ignored');
+  }
 
   const limiter = createRateLimiter({ windowMs: 60_000, max: 300, name: 'billing' });
+
+  const transition = (provider, evt, action, planCode, quota, payloadHash) =>
+    pool.query(
+      'SELECT * FROM apply_billing_transition($1,$2,$3,$4,$5::uuid,$6,$7::timestamptz,$8,$9::int,$10::timestamptz,$11::timestamptz,$12)',
+      [
+        provider, evt.eventId, evt.eventType, action, evt.tenantId, evt.subscriptionId ?? null,
+        evt.eventTs ?? new Date().toISOString(), planCode, quota, evt.periodStart ?? null, evt.periodEnd ?? null, payloadHash
+      ]
+    );
 
   app.post('/webhooks/billing/:provider', limiter, express.raw({ type: 'application/json', limit: '256kb' }), async (req, res) => {
     const { provider } = req.params;
@@ -106,9 +146,13 @@ export function registerBillingWebhook(app, pool) {
     if (!Buffer.isBuffer(req.body)) return res.status(400).json({ error: 'Expected application/json' });
 
     const secret = secrets[provider];
-    const valid = provider === 'stripe'
-      ? verifyStripe(req.body, req.get('stripe-signature'), secret)
-      : verifyPaystack(req.body, req.get('x-paystack-signature'), secret);
+    // Header-based schemes are checked before parsing. Tranzak carries its key in the body, checked right after.
+    let valid = true;
+    if (provider === 'stripe') valid = verifyStripe(req.body, req.get('stripe-signature'), secret);
+    else if (provider === 'paystack') valid = verifyPaystack(req.body, req.get('x-paystack-signature'), secret);
+    else if (provider === 'flutterwave') {
+      valid = verifyFlutterwave(req.body, { 'flutterwave-signature': req.get('flutterwave-signature'), 'verif-hash': req.get('verif-hash') }, secret);
+    }
     if (!valid) return res.status(401).send('Invalid billing signature');
 
     let payload;
@@ -116,6 +160,42 @@ export function registerBillingWebhook(app, pool) {
       payload = JSON.parse(req.body.toString('utf8'));
     } catch {
       return res.status(400).json({ error: 'Invalid JSON' });
+    }
+    if (provider === 'tranzak' && !verifyTranzak(payload, secret, env.TRANZAK_APP_ID)) {
+      return res.status(401).send('Invalid billing signature');
+    }
+
+    const payloadHash = crypto.createHash('sha256').update(req.body).digest('hex');
+
+    if (PREPAID_PROVIDERS.includes(provider)) {
+      let evt;
+      try {
+        evt = await resolvePrepaidPayment(provider, payload, clients);
+      } catch (err) {
+        if (err instanceof TransientError) {
+          console.error('billing verify unavailable', { provider, error: err.message });
+        } else {
+          console.error('billing verify error', { provider, error: err.message });
+        }
+        return res.status(500).json({ error: 'Temporary failure' }); // provider will retry
+      }
+      if (evt.ignored) return res.status(200).json({ ignored: true, reason: evt.ignored });
+      if (!evt.tenantId) return res.status(200).json({ ignored: true, reason: 'no_tenant' });
+
+      const planCode = evt.priceRef ? planMap[evt.priceRef] ?? null : null;
+      const quota = planCode ? PLAN_QUOTAS[planCode] ?? null : null;
+      if (!planCode || quota == null) {
+        // Paid, but not an amount we sell: needs a human (refund or manual credit), never a silent renewal.
+        console.warn('billing: prepaid amount matches no plan', { provider, eventId: evt.eventId, tenantId: evt.tenantId, priceRef: evt.priceRef });
+        return res.status(200).json({ ignored: true, reason: 'unknown_amount' });
+      }
+      try {
+        const { rows } = await transition(provider, evt, 'renew', planCode, quota, payloadHash);
+        return res.status(200).json(rows[0] ?? { ok: true });
+      } catch (err) {
+        console.error('billing transition failed', { provider, eventId: evt.eventId, error: err.message });
+        return res.status(500).json({ error: 'Temporary failure' });
+      }
     }
 
     const evt = extract(provider, payload);
@@ -125,16 +205,9 @@ export function registerBillingWebhook(app, pool) {
 
     const planCode = evt.priceRef ? planMap[evt.priceRef] ?? null : null;
     const quota = planCode ? PLAN_QUOTAS[planCode] ?? null : null;
-    const payloadHash = crypto.createHash('sha256').update(req.body).digest('hex');
 
     try {
-      const { rows } = await pool.query(
-        'SELECT * FROM apply_billing_transition($1,$2,$3,$4,$5::uuid,$6,$7::timestamptz,$8,$9::int,$10::timestamptz,$11::timestamptz,$12)',
-        [
-          provider, evt.eventId, evt.eventType, action, evt.tenantId, evt.subscriptionId,
-          evt.eventTs ?? new Date().toISOString(), planCode, quota, evt.periodStart, evt.periodEnd, payloadHash
-        ]
-      );
+      const { rows } = await transition(provider, evt, action, planCode, quota, payloadHash);
       // Business-level outcomes (duplicate, stale, mismatch) are final: 200 so the provider stops retrying.
       return res.status(200).json(rows[0] ?? { ok: true });
     } catch (err) {
