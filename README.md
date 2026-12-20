@@ -1,0 +1,26 @@
+# whatsappbot_tabitech
+
+Multi-tenant WhatsApp Cloud API + Claude + PostgreSQL (RLS) service.
+
+## Layout
+- `db/` ordered SQL migrations (run in order, as an owner/superuser role; `01` contains `CREATE INDEX CONCURRENTLY`, so run it outside a transaction block, e.g. `psql -f`, not `--single-transaction`)
+  1. `01_composite_fk_migration.sql` composite `(contact_id, tenant_id)` FKs (run `02` first)
+  2. `02_pre_migration_audit.sql` audit; run as owner/BYPASSRLS, must return 0 rows
+  3. `03_tenants_quota_billing.sql` tenants, quota, billing transitions, roles `wa_billing_owner` / `wa_billing_webhook` / `wa_maintenance`
+  4. `04_billing_notifications.sql` delivery-status tracking and `claim_past_due_notice`
+  5. `05_retention_cleanup.sql` batched retention (`PROCEDURE`, commits per batch) scheduled with pg_cron as `wa_maintenance`
+- `ingress/` Express service (`server.js`, `billing-webhook.js`, `onboarding.js`, `portal.js`)
+- `public/` static pages (external scripts only, for `script-src 'self'`)
+- `tests/smoke-test.sh` webhook smoke test
+
+## Database roles
+`wa_bot_runtime` (must pre-exist) is RLS-bound. `wa_ingress_router` is created by `03` if missing and granted `resolve_wa_tenant` and `apply_billing_notification_status`. `wa_maintenance` is LOGIN without a password (pg_cron connects as the job user): allow it only via local `pg_hba.conf`. Billing webhooks should connect as a login role that is a member of `wa_billing_webhook`. Requires PostgreSQL 15+ and pg_cron >= 1.5.
+
+## Environment
+Required: `META_APP_SECRET`, `WHATSAPP_TOKEN`, `ANTHROPIC_API_KEY`, `DATABASE_URL` (runtime role).
+Optional: `WHATSAPP_VERIFY_TOKEN` (GET handshake), `ANTHROPIC_MODEL`, `INGRESS_DATABASE_URL`, `BILLING_DATABASE_URL` (enables `/webhooks/billing/:provider`, needs `STRIPE_WEBHOOK_SECRET` and/or `PAYSTACK_WEBHOOK_SECRET` and `BILLING_PLAN_MAP`), `ADMIN_API_TOKEN` (+ `ADMIN_DATABASE_URL` for onboarding), `WORKER_CONCURRENCY`, `MAX_QUEUED_EVENTS`.
+
+## Known limitations
+- The portal API is guarded by one shared admin token and takes `tenant_id` from the request: internal use only.
+- Events are processed in memory after the 200 ACK; a crash between ACK and reply loses that reply (Meta will not retry a 200).
+- `wa_dead_letters.failed_stage` values `claude_call`, `whatsapp_send`, `save_reply` must be allowed by its CHECK constraint, if it has one.
