@@ -12,7 +12,8 @@ Multi-tenant WhatsApp Cloud API + Claude + PostgreSQL (RLS) service.
   5. `05_retention_cleanup.sql` batched retention (`PROCEDURE`, commits per batch) scheduled with pg_cron as `wa_maintenance`
   6. `06_audio_transcription.sql` widens `wa_dead_letters.failed_stage` with `media_download` and `transcription`
   7. `07_prepaid_mobile_money_billing.sql` Flutterwave/Tranzak pay-per-period renewal (`tranzak` provider, `paid_through`, hourly rollover job)
-- `ingress/` Express service (`server.js` routes, `pipeline.js` message processing, `billing-webhook.js` + `billing-prepaid.js` (Flutterwave/Tranzak), `onboarding.js`, `portal.js`; `lib/media.js` WhatsApp media download, `lib/transcriber.js` speech-to-text)
+  8. `08_billing_notices.sql` client billing contact, renewal-reminder / past-due notice queue, "Pay now" checkout lookup
+- `ingress/` Express service (`server.js` routes, `pipeline.js` message processing, `billing-webhook.js` + `billing-prepaid.js` (Flutterwave/Tranzak), `billing-checkout.js` ("Pay now" links), `billing-notices.js` (WhatsApp reminders), `onboarding.js`, `portal.js`; `lib/media.js` WhatsApp media download, `lib/transcriber.js` speech-to-text)
 - `public/` static pages (external scripts only, for `script-src 'self'`)
 - `tests/smoke-test.sh` webhook smoke test; `tests/unit/` offline unit tests (`npm test`, mocked network and database)
 - `docs/voice-notes.md` voice-note transcription: flow, provider choice, cost
@@ -22,7 +23,7 @@ Multi-tenant WhatsApp Cloud API + Claude + PostgreSQL (RLS) service.
 
 ## Environment
 Required: `META_APP_SECRET`, `WHATSAPP_TOKEN`, `ANTHROPIC_API_KEY`, `DATABASE_URL` (runtime role).
-Optional: `WHATSAPP_VERIFY_TOKEN` (GET handshake), `ANTHROPIC_MODEL`, `INGRESS_DATABASE_URL`, `BILLING_DATABASE_URL` (enables `/webhooks/billing/:provider`, needs at least one configured provider and `BILLING_PLAN_MAP`; see `docs/billing-mobile-money.md` for Flutterwave and Tranzak), `ADMIN_API_TOKEN` (+ `ADMIN_DATABASE_URL` for onboarding), `WORKER_CONCURRENCY`, `MAX_QUEUED_EVENTS`.
+Optional: `WHATSAPP_VERIFY_TOKEN` (GET handshake), `ANTHROPIC_MODEL`, `INGRESS_DATABASE_URL`, `BILLING_DATABASE_URL` (enables `/webhooks/billing/:provider`, needs at least one configured provider and `BILLING_PLAN_MAP`; see `docs/billing-mobile-money.md` for Flutterwave and Tranzak and `docs/billing-notices.md` for pay links and reminders), `ADMIN_API_TOKEN` (+ `ADMIN_DATABASE_URL` for onboarding), `WORKER_CONCURRENCY`, `MAX_QUEUED_EVENTS`.
 
 Voice notes (see `docs/voice-notes.md`): `ELEVENLABS_API_KEY` turns transcription on with ElevenLabs Scribe. Also `TRANSCRIBER_PROVIDER` (`elevenlabs` | `openai` | `none`), `TRANSCRIBER_MODEL`, `TRANSCRIBER_LANGUAGE`, `TRANSCRIBER_API_KEY` + `TRANSCRIBER_BASE_URL` (OpenAI-compatible), `TRANSCRIBE_TIMEOUT_MS`, `MAX_AUDIO_BYTES`, `MEDIA_TIMEOUT_MS`, `MEDIA_HOST_ALLOWLIST`, `AUDIO_FALLBACK_REPLY`.
 

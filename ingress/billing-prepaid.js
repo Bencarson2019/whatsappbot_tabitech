@@ -102,6 +102,27 @@ export function createFlutterwaveClient({ secretKey, baseUrl = 'https://api.flut
       );
       if (!ok || body?.status !== 'success' || !body.data) return null;
       return body.data;
+    },
+
+    /** POST /v3/payments (Flutterwave Standard). Returns the hosted checkout URL. customer.email is required. */
+    async createPayment({ txRef, amount, currency, redirectUrl, email, phone, name, title }) {
+      const { ok, body } = await callJson(
+        fetchImpl,
+        `${baseUrl}/v3/payments`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${secretKey}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            tx_ref: txRef, amount, currency, redirect_url: redirectUrl,
+            customer: { email, ...(phone ? { phonenumber: phone } : {}), ...(name ? { name } : {}) },
+            customizations: { title }
+          })
+        },
+        'flutterwave create payment'
+      );
+      const link = body?.data?.link;
+      if (!ok || body?.status !== 'success' || !link) throw new Error(`flutterwave create payment refused: ${body?.message ?? 'no link'}`);
+      return link;
     }
   };
 }
@@ -134,7 +155,28 @@ export function createTranzakClient({ appId, appKey, baseUrl = 'https://dsapi.tr
     );
   }
 
+  async function authed(path, init, label) {
+    const send = async (bearer) => callJson(fetchImpl, `${baseUrl}${path}`, {
+      ...init, headers: { ...(init.headers ?? {}), Authorization: `Bearer ${bearer}`, 'X-App-ID': appId, Accept: 'application/json' }
+    }, label);
+    let res = await send(await token());
+    if (res.status === 401) res = await send(await token(true));
+    return res;
+  }
+
   return {
+    /** POST /xp021/v1/request/create. Returns { requestId, paymentAuthUrl } for the payer redirect. */
+    async createPaymentRequest({ amount, currencyCode, description, mchTransactionRef, returnUrl }) {
+      const { ok, body } = await authed('/xp021/v1/request/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount, currencyCode, description, mchTransactionRef, returnUrl })
+      }, 'tranzak create request');
+      const url = body?.data?.links?.paymentAuthUrl;
+      if (!ok || body?.success === false || !url) throw new Error(`tranzak create request refused: ${body?.errorMsg ?? body?.message ?? 'no paymentAuthUrl'}`);
+      return { requestId: body.data.requestId ?? null, paymentAuthUrl: url };
+    },
+
     async requestDetails(requestId) {
       if (!/^[A-Za-z0-9_-]{4,64}$/.test(String(requestId))) return null;
       let res = await details(requestId, await token());

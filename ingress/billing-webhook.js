@@ -100,6 +100,7 @@ function extract(provider, payload) {
  *     Subscription providers map their price/plan id; prepaid providers map the exact amount paid, e.g. "XAF:15000".
  */
 export function registerBillingWebhook(app, pool, { env = process.env, fetchImpl = fetch } = {}) {
+  // Returns { enabled, clients, planMap, quotas } for the checkout and notice sender.
   const secrets = {
     stripe: env.STRIPE_WEBHOOK_SECRET,
     paystack: env.PAYSTACK_WEBHOOK_SECRET,
@@ -215,4 +216,7 @@ export function registerBillingWebhook(app, pool, { env = process.env, fetchImpl
       return res.status(500).json({ error: 'Temporary failure' }); // provider will retry
     }
   });
+
+  // Shared with the "Pay now" checkout and the billing-notice sender.
+  return { enabled, clients, planMap, quotas: PLAN_QUOTAS };
 }
