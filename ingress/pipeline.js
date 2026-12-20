@@ -1,0 +1,317 @@
+import { withTenant } from './lib/security.js';
+import { DEFAULT_MEDIA_HOSTS, downloadWhatsAppMedia } from './lib/media.js';
+import { TranscriptionError } from './lib/transcriber.js';
+
+export const DEFAULT_SYSTEM_PROMPT =
+  'You are a concise WhatsApp assistant. Reply in plain text. Start with [HANDOFF] if human escalation is needed.';
+export const DEFAULT_AUDIO_FALLBACK_REPLY =
+  "Sorry, I couldn't listen to your voice note. Could you send your message as text, please?\n\n" +
+  "Désolé, je n'ai pas pu écouter votre note vocale. Pourriez-vous envoyer votre message par écrit, s'il vous plaît ?";
+export const AUDIO_PLACEHOLDER = '[voice note: could not be transcribed]';
+const HANDOFF_RE = /\[HANDOFF\]/gi;
+const FALLBACK_REPLY = 'Let me connect you with a specialist.';
+
+/**
+ * Turns a verified, parsed WhatsApp webhook payload into message events and delivery statuses.
+ * Text and audio (voice notes and audio files) are handled; other message types are ignored.
+ */
+export function parseWebhookPayload(payload) {
+  const messages = [];
+  const statuses = [];
+  for (const entry of payload?.entry ?? []) {
+    for (const change of entry?.changes ?? []) {
+      const value = change?.value ?? {};
+      for (const msg of value?.messages ?? []) {
+        const base = {
+          phoneNumberId: value?.metadata?.phone_number_id,
+          waId: msg?.from,
+          profileName: value?.contacts?.[0]?.profile?.name ?? null,
+          wamid: msg?.id
+        };
+        if (!base.phoneNumberId || !base.waId || !base.wamid) continue;
+        if (msg.type === 'text') {
+          messages.push({ ...base, kind: 'text', textBody: msg.text?.body ?? '' });
+        } else if (msg.type === 'audio' && msg.audio?.id) {
+          messages.push({
+            ...base,
+            kind: 'audio',
+            textBody: '',
+            media: { id: String(msg.audio.id), mimeType: msg.audio.mime_type ?? null, voice: msg.audio.voice === true }
+          });
+        }
+      }
+      for (const status of value?.statuses ?? []) {
+        if (status?.id && status?.status) statuses.push(status);
+      }
+    }
+  }
+  return { messages, statuses };
+}
+
+/**
+ * Claude requires alternating roles starting with "user". Rows can break that (paused bot, failed replies), so
+ * consecutive same-role rows are merged, leading assistant rows dropped, and empty content skipped. Failed voice
+ * notes and the "please send text" replies to them are left out; transcripts are labelled as voice notes.
+ */
+export function toClaudeMessages(rows) {
+  const out = [];
+  for (const { role, content, metadata } of rows) {
+    if (role !== 'user' && role !== 'assistant') continue;
+    if (metadata?.transcription_failed || metadata?.audio_fallback) continue;
+    let text = String(content ?? '').trim();
+    if (!text) continue;
+    if (role === 'user' && metadata?.source === 'audio') text = `[voice note transcript] ${text}`;
+    const last = out[out.length - 1];
+    if (last && last.role === role) last.content += `\n\n${text}`;
+    else out.push({ role, content: text });
+  }
+  while (out.length && out[0].role !== 'user') out.shift();
+  return out;
+}
+
+export function createPipeline({ runtimePool, ingressPool = runtimePool, transcriber = null, fetchImpl = fetch, config }) {
+  const {
+    whatsappToken,
+    graphVersion = 'v26.0',
+    anthropicApiKey,
+    anthropicModel,
+    fetchTimeoutMs = 20_000,
+    mediaTimeoutMs = 15_000,
+    maxAudioBytes = 2 * 1024 * 1024,
+    maxTranscriptChars = 4000,
+    mediaHosts = DEFAULT_MEDIA_HOSTS,
+    audioFallbackReply = DEFAULT_AUDIO_FALLBACK_REPLY
+  } = config;
+
+  /** Best-effort dead letter. Runs in tenant context (FORCE RLS) and never throws. */
+  async function recordDeadLetter(tenantId, evt, stage, err, contactId = null) {
+    try {
+      await withTenant(runtimePool, tenantId, (client) =>
+        client.query(
+          `INSERT INTO wa_dead_letters (tenant_id, contact_id, wa_message_id, failed_stage, error_message, payload_snapshot)
+           VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6::jsonb)`,
+          [tenantId, contactId, evt.wamid, stage, String(err?.message ?? err).slice(0, 1000), JSON.stringify(evt)]
+        )
+      );
+    } catch (dlqErr) {
+      console.error('dead letter write failed', { stage, tenantId, error: dlqErr.message });
+    }
+  }
+
+  async function refundQuota(tenantId) {
+    try {
+      await runtimePool.query('SELECT refund_tenant_ai_quota($1::uuid, 1)', [tenantId]);
+    } catch (err) {
+      console.error('quota refund failed', { tenantId, error: err.message });
+    }
+  }
+
+  async function sendWhatsAppText(phoneNumberId, to, body) {
+    const waRes = await fetchImpl(`https://graph.facebook.com/${graphVersion}/${encodeURIComponent(phoneNumberId)}/messages`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${whatsappToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp', recipient_type: 'individual', to,
+        type: 'text', text: { preview_url: false, body }
+      }),
+      signal: AbortSignal.timeout(fetchTimeoutMs)
+    });
+    if (!waRes.ok) throw new Error(`WhatsApp API returned ${waRes.status}`);
+    return (await waRes.json())?.messages?.[0]?.id ?? null;
+  }
+
+  async function saveAssistantReply(tenantId, contactId, wamid, text, handoff, extraMetadata = {}) {
+    await withTenant(runtimePool, tenantId, (client) =>
+      client.query(
+        `WITH ins AS (
+           INSERT INTO wa_messages (tenant_id, contact_id, wa_message_id, role, content, metadata)
+           VALUES ($1::uuid, $2::uuid, $3, 'assistant', $4, $6::jsonb || jsonb_build_object('handoff_flagged', $5::boolean))
+           RETURNING contact_id, tenant_id
+         )
+         UPDATE wa_contacts c SET bot_paused = CASE WHEN $5::boolean THEN TRUE ELSE c.bot_paused END,
+             paused_reason = CASE WHEN $5::boolean THEN 'claude_handoff' ELSE c.paused_reason END, updated_at = NOW()
+         FROM ins WHERE c.id = ins.contact_id AND c.tenant_id = ins.tenant_id`,
+        [tenantId, contactId, wamid, text, handoff, JSON.stringify(extraMetadata)]
+      )
+    );
+  }
+
+  /**
+   * Voice note -> text. A cheap dedupe check runs first so a redelivered webhook is not downloaded or billed twice
+   * (the INSERT ... ON CONFLICT later stays the real dedupe). The audio is held in memory only. Returns the event
+   * with textBody/metadata filled in, `audioFailed: true` when it could not be transcribed, or null to stop.
+   */
+  async function transcribeAudioEvent(tenantId, evt) {
+    try {
+      const seen = await withTenant(runtimePool, tenantId, async (client) => (await client.query(
+        `SELECT EXISTS (SELECT 1 FROM wa_messages WHERE tenant_id = $1::uuid AND wa_message_id = $2) AS seen`,
+        [tenantId, evt.wamid]
+      )).rows[0]?.seen);
+      if (seen) return null;
+    } catch (err) {
+      await recordDeadLetter(tenantId, evt, 'db_context', err);
+      return null;
+    }
+
+    const metadata = { source: 'audio', voice: evt.media.voice === true, media_id: evt.media.id, mime_type: evt.media.mimeType };
+    if (!transcriber) {
+      return { ...evt, textBody: AUDIO_PLACEHOLDER, audioFailed: true, metadata: { ...metadata, transcription_failed: true, reason: 'transcriber_disabled' } };
+    }
+
+    let stage = 'media_download';
+    try {
+      const { buffer, mimeType } = await downloadWhatsAppMedia({
+        mediaId: evt.media.id, phoneNumberId: evt.phoneNumberId, token: whatsappToken, graphVersion,
+        maxBytes: maxAudioBytes, timeoutMs: mediaTimeoutMs, allowedHosts: mediaHosts, fetchImpl
+      });
+      stage = 'transcription';
+      const result = await transcriber.transcribe({ audio: buffer, mimeType });
+      const text = String(result?.text ?? '').trim().slice(0, maxTranscriptChars);
+      if (!text) throw new TranscriptionError('empty transcript');
+      return {
+        ...evt,
+        textBody: text,
+        metadata: { ...metadata, transcriber: transcriber.name, transcript_language: result.language ?? null }
+      };
+    } catch (err) {
+      await recordDeadLetter(tenantId, evt, stage, err);
+      return { ...evt, textBody: AUDIO_PLACEHOLDER, audioFailed: true, metadata: { ...metadata, transcription_failed: true, failed_stage: stage } };
+    }
+  }
+
+  async function processEvent(inbound) {
+    const { rows } = await ingressPool.query(
+      'SELECT tenant_id, system_prompt FROM resolve_wa_tenant($1) LIMIT 1',
+      [inbound.phoneNumberId]
+    );
+    const tenant = rows[0];
+    if (!tenant?.tenant_id) return;
+    const tenantId = tenant.tenant_id;
+
+    const evt = inbound.kind === 'audio' ? await transcribeAudioEvent(tenantId, inbound) : inbound;
+    if (!evt) return;
+
+    let state;
+    try {
+      state = await withTenant(runtimePool, tenantId, async (client) => {
+        // Data-modifying CTEs are invisible to the rest of their own statement, so the history is a second query.
+        const r = await client.query(
+          `WITH upserted_contact AS (
+             INSERT INTO wa_contacts (tenant_id, wa_id, profile_name, last_user_msg_at)
+             VALUES ($1::uuid, $2, $3, NOW())
+             ON CONFLICT (tenant_id, wa_id) DO UPDATE
+             SET profile_name = COALESCE(EXCLUDED.profile_name, wa_contacts.profile_name), last_user_msg_at = NOW(), updated_at = NOW()
+             RETURNING id, tenant_id, bot_paused, paused_until
+           ),
+           inserted_msg AS (
+             INSERT INTO wa_messages (tenant_id, contact_id, wa_message_id, role, content, metadata)
+             SELECT uc.tenant_id, uc.id, $4, 'user', $5, $6::jsonb FROM upserted_contact uc
+             ON CONFLICT (tenant_id, wa_message_id) WHERE wa_message_id IS NOT NULL DO NOTHING RETURNING id
+           )
+           SELECT uc.id AS contact_id, (SELECT id FROM inserted_msg) IS NOT NULL AS is_new_message,
+                  (uc.bot_paused AND (uc.paused_until IS NULL OR uc.paused_until > NOW())) AS should_pause_bot
+           FROM upserted_contact uc`,
+          [tenantId, evt.waId, evt.profileName, evt.wamid, evt.textBody, JSON.stringify(evt.metadata ?? {})]
+        );
+        const row = r.rows[0];
+        if (!row || !row.is_new_message || row.should_pause_bot || evt.audioFailed) return { ...row, claude_messages: [] };
+
+        const hist = await client.query(
+          `SELECT role, content, metadata FROM (
+             SELECT m.id, m.role, m.content, m.metadata, m.created_at FROM wa_messages m
+             WHERE m.tenant_id = $1::uuid AND m.contact_id = $2::uuid
+             ORDER BY m.created_at DESC, m.id DESC LIMIT 12
+           ) sub ORDER BY created_at ASC, id ASC`,
+          [tenantId, row.contact_id]
+        );
+        return { ...row, claude_messages: toClaudeMessages(hist.rows) };
+      });
+    } catch (err) {
+      await recordDeadLetter(tenantId, evt, 'db_context', err);
+      return;
+    }
+
+    if (!state?.is_new_message || state.should_pause_bot) return;
+
+    // Untranscribable voice note: ask for text. No Claude call, so no quota is consumed.
+    if (evt.audioFailed) {
+      let wamid;
+      try {
+        wamid = await sendWhatsAppText(evt.phoneNumberId, evt.waId, audioFallbackReply);
+      } catch (err) {
+        await recordDeadLetter(tenantId, evt, 'whatsapp_send', err, state.contact_id);
+        return;
+      }
+      try {
+        await saveAssistantReply(tenantId, state.contact_id, wamid, audioFallbackReply, false, { audio_fallback: true });
+      } catch (err) {
+        await recordDeadLetter(tenantId, evt, 'save_reply', err, state.contact_id);
+      }
+      return;
+    }
+
+    if (!state.claude_messages?.length) return;
+
+    const quota = (await runtimePool.query('SELECT allowed FROM consume_tenant_ai_quota($1::uuid, 1)', [tenantId])).rows[0];
+    if (!quota?.allowed) return;
+
+    // From here on a failure means the customer got no reply: refund the quota and record a dead letter.
+    let cleanText;
+    let needsHandoff;
+    try {
+      const claudeRes = await fetchImpl('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'x-api-key': anthropicApiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: anthropicModel,
+          max_tokens: 600,
+          system: tenant.system_prompt || DEFAULT_SYSTEM_PROMPT,
+          messages: state.claude_messages
+        }),
+        signal: AbortSignal.timeout(fetchTimeoutMs)
+      });
+      if (!claudeRes.ok) throw new Error(`Claude API returned ${claudeRes.status}`);
+      const data = await claudeRes.json();
+      const raw = (data.content ?? []).filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
+      needsHandoff = /\[HANDOFF\]/i.test(raw);
+      cleanText = raw.replace(HANDOFF_RE, '').replace(/\s{3,}/g, '\n\n').trim() || FALLBACK_REPLY;
+    } catch (err) {
+      await refundQuota(tenantId);
+      await recordDeadLetter(tenantId, evt, 'claude_call', err, state.contact_id);
+      return;
+    }
+
+    let outboundWamid;
+    try {
+      outboundWamid = await sendWhatsAppText(evt.phoneNumberId, evt.waId, cleanText);
+    } catch (err) {
+      await refundQuota(tenantId);
+      await recordDeadLetter(tenantId, evt, 'whatsapp_send', err, state.contact_id);
+      return;
+    }
+
+    try {
+      await saveAssistantReply(tenantId, state.contact_id, outboundWamid, cleanText, needsHandoff);
+    } catch (err) {
+      // The reply was delivered, so the quota stays consumed; only the transcript/handoff write is lost.
+      await recordDeadLetter(tenantId, evt, 'save_reply', err, state.contact_id);
+    }
+  }
+
+  async function processStatus(status) {
+    const err = status.errors?.[0];
+    const ts = Number(status.timestamp);
+    await ingressPool.query(
+      'SELECT * FROM apply_billing_notification_status($1, $2, $3::timestamptz, $4, $5, $6, $7::jsonb)',
+      [
+        status.id, status.status,
+        Number.isFinite(ts) && ts > 0 ? new Date(ts * 1000).toISOString() : new Date().toISOString(),
+        err?.code != null ? String(err.code) : null, err?.title ?? null,
+        (err?.message ?? err?.error_data?.details ?? null)?.toString().slice(0, 1000) ?? null,
+        JSON.stringify(status)
+      ]
+    );
+  }
+
+  return { processEvent, processStatus };
+}
