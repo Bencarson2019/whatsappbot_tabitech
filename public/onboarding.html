@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <link rel="icon" href="data:,"/>
+  <title>Onboard Client</title>
+</head>
+<body>
+  <form id="onboard-form" autocomplete="off">
+    <input name="admin_token" type="password" required autocomplete="off" placeholder="Bearer token"/>
+    <input name="business_name" required placeholder="Business name"/>
+    <input name="phone_number_id" required placeholder="phone_number_id"/>
+    <input name="display_phone_number" required placeholder="+237..."/>
+    <textarea name="system_prompt" required>Concise WhatsApp assistant.</textarea>
+    <button type="submit">Provision</button>
+  </form>
+  <p id="status" role="status"></p>
+  <pre id="out"></pre>
+  <script src="/onboarding.js" defer></script>
+</body>
+</html>

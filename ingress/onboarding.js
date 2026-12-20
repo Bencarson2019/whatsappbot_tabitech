@@ -1,0 +1,64 @@
+import express from 'express';
+import { createRateLimiter, requireBearer } from './lib/security.js';
+
+const PLAN_QUOTAS = { starter: 1000, growth: 3500, pro: 12000 };
+const ONBOARD_STATUSES = ['trialing', 'active'];
+const DEFAULT_PROMPT = 'You are a concise, helpful WhatsApp assistant.';
+
+const str = (v, max) => (typeof v === 'string' && v.trim().length > 0 && v.trim().length <= max ? v.trim() : null);
+
+/** @param adminPool pg Pool for a role allowed to INSERT into tenants / wa_phone_numbers (never the runtime role). */
+export function registerOnboardingRoute(app, adminPool, { limiter = createRateLimiter({ windowMs: 60_000, max: 30, name: 'onboard' }) } = {}) {
+  app.post(
+    '/api/admin/tenants/onboard',
+    limiter,
+    requireBearer(() => process.env.ADMIN_API_TOKEN),
+    express.json({ limit: '64kb' }),
+    async (req, res) => {
+      const body = req.body ?? {};
+      const businessName = str(body.business_name, 200);
+      const phoneNumberId = str(String(body.phone_number_id ?? ''), 64);
+      const displayPhone = str(String(body.display_phone_number ?? ''), 32);
+      const systemPrompt = body.system_prompt == null || body.system_prompt === '' ? DEFAULT_PROMPT : str(body.system_prompt, 8000);
+      const planCode = body.plan_code ?? 'starter';
+      const status = body.subscription_status ?? 'active';
+
+      if (!businessName || !phoneNumberId || !displayPhone || !systemPrompt ||
+          !Object.hasOwn(PLAN_QUOTAS, planCode) || !ONBOARD_STATUSES.includes(status)) {
+        return res.status(400).json({ error: 'Invalid input' });
+      }
+
+      let client;
+      try {
+        client = await adminPool.connect();
+        await client.query('BEGIN');
+        const tenant = (await client.query(
+          `INSERT INTO tenants (business_name, plan_code, subscription_status, system_prompt, monthly_ai_reply_quota, ai_replies_used)
+           VALUES ($1,$2,$3,$4,$5,0) RETURNING id, business_name, plan_code, subscription_status, monthly_ai_reply_quota`,
+          [businessName, planCode, status, systemPrompt, PLAN_QUOTAS[planCode]]
+        )).rows[0];
+        const phone = (await client.query(
+          `INSERT INTO wa_phone_numbers (tenant_id, phone_number_id, display_phone_number, is_active)
+           VALUES ($1::uuid,$2,$3,TRUE) RETURNING id, tenant_id, phone_number_id, display_phone_number, is_active`,
+          [tenant.id, phoneNumberId, displayPhone]
+        )).rows[0];
+        await client.query('COMMIT');
+
+        // Smoke check after commit; only booleans are returned so no tenant data (e.g. system_prompt) leaks.
+        const route = (await adminPool.query('SELECT tenant_id, has_quota FROM resolve_wa_tenant($1) LIMIT 1', [phone.phone_number_id])).rows[0];
+        console.info(JSON.stringify({ audit: 'tenant_onboarded', tenant_id: tenant.id, phone_number_id: phone.phone_number_id, ip: req.ip }));
+        return res.status(201).json({
+          tenant, phone,
+          smoke_check: { routing_resolved: route?.tenant_id === tenant.id, has_quota: Boolean(route?.has_quota) }
+        });
+      } catch (err) {
+        await client?.query('ROLLBACK').catch(() => {});
+        if (err.code === '23505') return res.status(409).json({ error: 'Tenant or phone number already exists' });
+        console.error('onboarding failed', err);
+        return res.status(500).json({ error: 'Internal error' });
+      } finally {
+        client?.release();
+      }
+    }
+  );
+}
