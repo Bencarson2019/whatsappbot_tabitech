@@ -11,6 +11,8 @@ import { createPipeline, parseWebhookPayload } from './pipeline.js';
 import { registerBillingWebhook } from './billing-webhook.js';
 import { registerOnboardingRoute } from './onboarding.js';
 import { registerPortalRoutes } from './portal.js';
+import { registerWhatsAppTokenRoutes } from './whatsapp-tokens-admin.js';
+import { createTokenResolver, parseKeyRing } from './lib/wa-tokens.js';
 
 const { Pool } = pg;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -19,6 +21,7 @@ const {
   TRUST_PROXY = '1',
   META_APP_SECRET,
   WHATSAPP_TOKEN,
+  WA_TOKEN_KEYS,
   WHATSAPP_VERIFY_TOKEN,
   GRAPH_API_VERSION = 'v26.0',
   ANTHROPIC_API_KEY,
@@ -36,8 +39,10 @@ const {
   AUDIO_FALLBACK_REPLY
 } = process.env;
 
-if (!META_APP_SECRET || !WHATSAPP_TOKEN || !ANTHROPIC_API_KEY || !DATABASE_URL) {
-  throw new Error('Missing required env vars: META_APP_SECRET, WHATSAPP_TOKEN, ANTHROPIC_API_KEY, DATABASE_URL');
+// WHATSAPP_TOKEN may be left out only when every tenant has its own token (WA_TOKEN_KEYS set).
+const tokenKeyRing = parseKeyRing(WA_TOKEN_KEYS);
+if (!META_APP_SECRET || (!WHATSAPP_TOKEN && !tokenKeyRing) || !ANTHROPIC_API_KEY || !DATABASE_URL) {
+  throw new Error('Missing required env vars: META_APP_SECRET, WHATSAPP_TOKEN (or WA_TOKEN_KEYS), ANTHROPIC_API_KEY, DATABASE_URL');
 }
 
 // runtimePool: wa_bot_runtime (RLS-bound). ingressPool: wa_ingress_router (resolve_wa_tenant / delivery statuses).
@@ -53,10 +58,16 @@ const CSP =
 
 const transcriber = createTranscriberFromEnv(process.env);
 console.log(`voice-note transcription: ${transcriber ? transcriber.name : 'off (voice notes get a "please send text" reply)'}`);
+// Without WA_TOKEN_KEYS no tenant table is read and every tenant uses WHATSAPP_TOKEN, as before.
+const tokenResolver = tokenKeyRing
+  ? createTokenResolver({ runtimePool, keyRing: tokenKeyRing, fallbackToken: WHATSAPP_TOKEN || null })
+  : null;
+console.log(`per-tenant WhatsApp tokens: ${tokenKeyRing ? `on (active key ${tokenKeyRing.activeKeyId})` : 'off (WHATSAPP_TOKEN for every tenant)'}`);
 const { processEvent, processStatus } = createPipeline({
   runtimePool,
   ingressPool,
   transcriber,
+  tokenResolver,
   config: {
     whatsappToken: WHATSAPP_TOKEN,
     graphVersion: GRAPH_API_VERSION,
@@ -136,7 +147,11 @@ if (BILLING_DATABASE_URL) {
 }
 if (ADMIN_API_TOKEN) {
   if (ADMIN_DATABASE_URL) {
-    registerOnboardingRoute(app, new Pool({ connectionString: ADMIN_DATABASE_URL }), { limiter: adminLimiter });
+    const adminPool = new Pool({ connectionString: ADMIN_DATABASE_URL });
+    registerOnboardingRoute(app, adminPool, { limiter: adminLimiter });
+    registerWhatsAppTokenRoutes(app, adminPool, {
+      keyRing: tokenKeyRing, tokenResolver, graphVersion: GRAPH_API_VERSION, limiter: adminLimiter
+    });
   }
   registerPortalRoutes(app, runtimePool, { limiter: adminLimiter });
 }

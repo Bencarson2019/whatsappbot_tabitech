@@ -1,6 +1,7 @@
 import { withTenant } from './lib/security.js';
 import { DEFAULT_MEDIA_HOSTS, downloadWhatsAppMedia } from './lib/media.js';
 import { TranscriptionError } from './lib/transcriber.js';
+import { assertMetaUrl } from './lib/wa-tokens.js';
 
 export const DEFAULT_SYSTEM_PROMPT =
   'You are a concise WhatsApp assistant. Reply in plain text. Start with [HANDOFF] if human escalation is needed.';
@@ -69,7 +70,9 @@ export function toClaudeMessages(rows) {
   return out;
 }
 
-export function createPipeline({ runtimePool, ingressPool = runtimePool, transcriber = null, fetchImpl = fetch, config }) {
+export function createPipeline({
+  runtimePool, ingressPool = runtimePool, transcriber = null, fetchImpl = fetch, tokenResolver = null, config
+}) {
   const {
     whatsappToken,
     graphVersion = 'v26.0',
@@ -82,6 +85,8 @@ export function createPipeline({ runtimePool, ingressPool = runtimePool, transcr
     mediaHosts = DEFAULT_MEDIA_HOSTS,
     audioFallbackReply = DEFAULT_AUDIO_FALLBACK_REPLY
   } = config;
+  // Per-tenant token (ingress/lib/wa-tokens.js) with the global token as fallback; global-only when not configured.
+  const getToken = tokenResolver ? (tenantId) => tokenResolver.getToken(tenantId) : async () => whatsappToken;
 
   /** Best-effort dead letter. Runs in tenant context (FORCE RLS) and never throws. */
   async function recordDeadLetter(tenantId, evt, stage, err, contactId = null) {
@@ -106,10 +111,13 @@ export function createPipeline({ runtimePool, ingressPool = runtimePool, transcr
     }
   }
 
-  async function sendWhatsAppText(phoneNumberId, to, body) {
-    const waRes = await fetchImpl(`https://graph.facebook.com/${graphVersion}/${encodeURIComponent(phoneNumberId)}/messages`, {
+  async function sendWhatsAppText(tenantId, phoneNumberId, to, body) {
+    const url = assertMetaUrl(`https://graph.facebook.com/${graphVersion}/${encodeURIComponent(phoneNumberId)}/messages`);
+    const token = await getToken(tenantId);
+    const waRes = await fetchImpl(url, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${whatsappToken}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      redirect: 'error',
       body: JSON.stringify({
         messaging_product: 'whatsapp', recipient_type: 'individual', to,
         type: 'text', text: { preview_url: false, body }
@@ -161,7 +169,7 @@ export function createPipeline({ runtimePool, ingressPool = runtimePool, transcr
     let stage = 'media_download';
     try {
       const { buffer, mimeType } = await downloadWhatsAppMedia({
-        mediaId: evt.media.id, phoneNumberId: evt.phoneNumberId, token: whatsappToken, graphVersion,
+        mediaId: evt.media.id, phoneNumberId: evt.phoneNumberId, token: await getToken(tenantId), graphVersion,
         maxBytes: maxAudioBytes, timeoutMs: mediaTimeoutMs, allowedHosts: mediaHosts, fetchImpl
       });
       stage = 'transcription';
@@ -237,7 +245,7 @@ export function createPipeline({ runtimePool, ingressPool = runtimePool, transcr
     if (evt.audioFailed) {
       let wamid;
       try {
-        wamid = await sendWhatsAppText(evt.phoneNumberId, evt.waId, audioFallbackReply);
+        wamid = await sendWhatsAppText(tenantId, evt.phoneNumberId, evt.waId, audioFallbackReply);
       } catch (err) {
         await recordDeadLetter(tenantId, evt, 'whatsapp_send', err, state.contact_id);
         return;
@@ -283,7 +291,7 @@ export function createPipeline({ runtimePool, ingressPool = runtimePool, transcr
 
     let outboundWamid;
     try {
-      outboundWamid = await sendWhatsAppText(evt.phoneNumberId, evt.waId, cleanText);
+      outboundWamid = await sendWhatsAppText(tenantId, evt.phoneNumberId, evt.waId, cleanText);
     } catch (err) {
       await refundQuota(tenantId);
       await recordDeadLetter(tenantId, evt, 'whatsapp_send', err, state.contact_id);

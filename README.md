@@ -12,16 +12,20 @@ Multi-tenant WhatsApp Cloud API + Claude + PostgreSQL (RLS) service.
   5. `05_retention_cleanup.sql` batched retention (`PROCEDURE`, commits per batch) scheduled with pg_cron as `wa_maintenance`
   6. `06_audio_transcription.sql` widens `wa_dead_letters.failed_stage` with `media_download` and `transcription`
   7. `07_prepaid_mobile_money_billing.sql` Flutterwave/Tranzak pay-per-period renewal (`tranzak` provider, `paid_through`, hourly rollover job)
+  8. `08_tenant_whatsapp_tokens.sql` encrypted per-tenant WhatsApp access tokens (`tenant_wa_credentials`, FORCE RLS)
 - `ingress/` Express service (`server.js` routes, `pipeline.js` message processing, `billing-webhook.js` + `billing-prepaid.js` (Flutterwave/Tranzak), `onboarding.js`, `portal.js`; `lib/media.js` WhatsApp media download, `lib/transcriber.js` speech-to-text)
 - `public/` static pages (external scripts only, for `script-src 'self'`)
 - `tests/smoke-test.sh` webhook smoke test; `tests/unit/` offline unit tests (`npm test`, mocked network and database)
 - `docs/voice-notes.md` voice-note transcription: flow, provider choice, cost
+- `docs/per-tenant-whatsapp-tokens.md` clients on their own Meta Business / WABA: encrypted per-tenant tokens, admin API, key rotation, Embedded Signup plan
 
 ## Database roles
 `wa_bot_runtime` (must pre-exist) is RLS-bound. `wa_ingress_router` is created by `03` if missing and granted `resolve_wa_tenant` and `apply_billing_notification_status`. `wa_maintenance` is LOGIN without a password (pg_cron connects as the job user): allow it only via local `pg_hba.conf`. Billing webhooks should connect as a login role that is a member of `wa_billing_webhook`. Requires PostgreSQL 15+ and pg_cron >= 1.5.
 
 ## Environment
 Required: `META_APP_SECRET`, `WHATSAPP_TOKEN`, `ANTHROPIC_API_KEY`, `DATABASE_URL` (runtime role).
+
+Per-tenant WhatsApp tokens (see `docs/per-tenant-whatsapp-tokens.md`): `WA_TOKEN_KEYS=k1:<base64 32-byte key>` turns them on (needs `db/08`); tenants without a stored token use `WHATSAPP_TOKEN`, which may then be omitted only if every tenant has its own.
 Optional: `WHATSAPP_VERIFY_TOKEN` (GET handshake), `ANTHROPIC_MODEL`, `INGRESS_DATABASE_URL`, `BILLING_DATABASE_URL` (enables `/webhooks/billing/:provider`, needs at least one configured provider and `BILLING_PLAN_MAP`; see `docs/billing-mobile-money.md` for Flutterwave and Tranzak), `ADMIN_API_TOKEN` (+ `ADMIN_DATABASE_URL` for onboarding), `WORKER_CONCURRENCY`, `MAX_QUEUED_EVENTS`.
 
 Voice notes (see `docs/voice-notes.md`): `ELEVENLABS_API_KEY` turns transcription on with ElevenLabs Scribe. Also `TRANSCRIBER_PROVIDER` (`elevenlabs` | `openai` | `none`), `TRANSCRIBER_MODEL`, `TRANSCRIBER_LANGUAGE`, `TRANSCRIBER_API_KEY` + `TRANSCRIBER_BASE_URL` (OpenAI-compatible), `TRANSCRIBE_TIMEOUT_MS`, `MAX_AUDIO_BYTES`, `MEDIA_TIMEOUT_MS`, `MEDIA_HOST_ALLOWLIST`, `AUDIO_FALLBACK_REPLY`.
