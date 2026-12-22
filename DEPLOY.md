@@ -429,7 +429,7 @@ BILLING_PLAN_MAP={"<stripe_price_id_starter>":"starter","<stripe_price_id_growth
 
 # Flutterwave / Tranzak (docs/billing-mobile-money.md): add these, and use this BILLING_PLAN_MAP instead of the example
 # above (add your Stripe/Paystack ids to the same map if you use them)
-# BILLING_PLAN_MAP={"XAF:20000":"starter","XAF:60000":"growth","XAF:160000":"pro"}
+# BILLING_PLAN_MAP={"XAF:12500":"starter","XAF:35000":"growth","XAF:120000":"pro"}
 # FLUTTERWAVE_WEBHOOK_HASH=<FLUTTERWAVE_WEBHOOK_HASH>
 # FLUTTERWAVE_SECRET_KEY=<FLUTTERWAVE_SECRET_KEY>
 # TRANZAK_WEBHOOK_AUTH_KEY=<TRANZAK_WEBHOOK_AUTH_KEY>
