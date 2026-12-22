@@ -30,7 +30,7 @@ starts a payment; it shows nothing private.
 | `BILLING_TEMPLATE_RENEWAL`, `BILLING_TEMPLATE_PAST_DUE` | Optional template names, defaults below |
 
 Without `PAY_LINK_SECRET` + `PUBLIC_BASE_URL` the pay pages are off; without `BILLING_NOTICE_PHONE_NUMBER_ID`
-no notices are sent. Prices come from `BILLING_PLAN_MAP` (`"XAF:15000": "starter"` gives starter = 15 000 XAF).
+no notices are sent. Prices come from `BILLING_PLAN_MAP` (`"XAF:20000": "starter"` gives starter = 20 000 XAF).
 
 Per client (onboarding form or `POST /api/admin/tenants/onboard`): `billing_contact_wa_id` (owner's WhatsApp,
 e.g. `2376XXXXXXXX`), `billing_email` (optional, enables Flutterwave), `billing_language` (`fr` default, or `en`).
@@ -48,7 +48,7 @@ Meta must approve them before anything is sent. The wording is a placeholder; ke
 - fr: `Bonjour {{1}}, votre assistant WhatsApp est payé jusqu'au {{2}}. Pour continuer sans interruption, renouvelez maintenant : {{3}} pour un mois.` Button text: `Payer maintenant`
 - en: `Hello {{1}}, your WhatsApp assistant is paid until {{2}}. To keep it running without interruption, renew now: {{3}} for one month.` Button text: `Pay now`
 
-Body variables: {{1}} business name, {{2}} date (e.g. `15 janvier 2027`), {{3}} amount (e.g. `15 000 XAF`).
+Body variables: {{1}} business name, {{2}} date (e.g. `15 janvier 2027`), {{3}} amount (e.g. `20 000 XAF`).
 
 **`billing_paused_notice`**, same button
 

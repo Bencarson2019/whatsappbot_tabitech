@@ -36,21 +36,17 @@ Order of work: [1 VPS](#1-provision-the-vps) → [2 hardening](#2-harden-the-ser
 
 ## 0. Known gaps to close before go-live
 
-Read these first. They are not deploy steps; they are things the repo does not yet do.
+Read these first. Items 1 and 3 have since been built; items 2, 4 and 5 still apply.
 
-1. **No base schema migration.** `db/01`–`db/05` alter or reference `wa_contacts`, `wa_messages`,
-   `wa_dead_letters` and `wa_phone_numbers`, but no file creates them yet. `db/00_base_schema.sql` is coming in
-   PR #1 (migrations). It must create those four tables, enables + forces RLS on the first three with a
-   `tenant_id = current_setting('app.current_tenant_id', true)::uuid` policy for `wa_bot_runtime`, adds the
-   `UNIQUE (tenant_id, wa_id)` and partial `UNIQUE (tenant_id, wa_message_id)` used by the app's `ON CONFLICT`
-   clauses, and allows `failed_stage` values `db_context`, `claude_call`, `whatsapp_send`, `save_reply`.
+1. **Base schema: done.** `db/00_base_schema.sql` creates the base tables with row-level security. Run it first, as shown
+   in [step 5](#5-run-the-preflight-audit-then-the-migrations).
 2. **`wa_maintenance` is `NOLOGIN`, but pg_cron must log in as it.** pg_cron opens a session as the job's
    `username`, and PostgreSQL 16 refuses that for a `NOLOGIN` role, so the retention job would fail every night.
    [Step 4](#4-create-the-database-and-roles) works around it (role gets `LOGIN` with no password, pg_hba rejects
    it, pg_cron uses background workers).
-3. **Past-due notices are claimed but never sent.** `claim_past_due_notice()` queues a `billing_notifications`
-   row, but nothing in `ingress/` sends the `billing_paused_notice` template yet. Template approval
-   ([step 12](#12-message-template-approval)) can happen now; the sender is follow-up work.
+3. **Past-due notices and renewal reminders: done.** The app sends them once `db/08` is installed, the settings in
+   [step 7](#7-install-the-app-and-its-environment) are filled in and Meta has approved the templates
+   ([step 12](#12-message-template-approval)).
 4. **Portal is internal-only.** It uses one shared `ADMIN_API_TOKEN` and takes `tenant_id` from the request.
    Do not give that token to tenants.
 5. **In-memory queue.** A crash between the 200 ACK and the reply loses that reply. Restarts during traffic
@@ -242,7 +238,7 @@ manages its own transactions; do not add `--single-transaction` (`01` uses `CREA
 cd /opt/whatsappbot/app
 PSQL="sudo -u postgres psql -d whatsappbot -v ON_ERROR_STOP=1 -X"
 
-# 0. Base tables (db/00 arrives with PR #1, see gap 1). Skip only if they already exist.
+# 0. Base tables (safe to run again on an existing database)
 $PSQL -f db/00_base_schema.sql
 
 # 1. Preflight audit. Must print ZERO rows. Runs as superuser, so FORCE RLS can't hide other tenants' rows.
@@ -261,7 +257,13 @@ $PSQL -f db/03_tenants_quota_billing.sql
 $PSQL -f db/04_billing_notifications.sql
 # 5. Retention procedure + pg_cron job (creates the pg_cron extension)
 $PSQL -f db/05_retention_cleanup.sql
-# Per-tenant WhatsApp tokens (run after 06-08; only needed for clients on their own Meta Business; harmless otherwise)
+# 6. Voice-note transcription
+$PSQL -f db/06_audio_transcription.sql
+# 7. Flutterwave / Tranzak monthly billing (also schedules the hourly rollover job)
+$PSQL -f db/07_prepaid_mobile_money_billing.sql
+# 8. Renewal reminders, past-due notices and Pay now links
+$PSQL -f db/08_billing_notices.sql
+# 9. Per-tenant WhatsApp tokens (only needed for clients on their own Meta Business; harmless otherwise)
 $PSQL -f db/09_tenant_whatsapp_tokens.sql
 ```
 
@@ -277,8 +279,8 @@ GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO wa_admin;
 GRANT EXECUTE ON FUNCTION resolve_wa_tenant(TEXT) TO wa_admin;
 ```
 
-Optional nightly quota rollover (only if you want quota to reset when a period ends even before the payment
-webhook arrives; otherwise `renew` events reset it):
+Hourly billing rollover: `db/07` already schedules this job. Run the block below only if the job is missing from
+`cron.job`:
 
 ```sql
 SELECT cron.alter_job(
@@ -424,6 +426,23 @@ STRIPE_WEBHOOK_SECRET=<STRIPE_WEBHOOK_SECRET>
 PAYSTACK_WEBHOOK_SECRET=<PAYSTACK_SECRET_KEY>
 # Provider price/plan id -> plan code. Quotas are decided server-side from this map.
 BILLING_PLAN_MAP={"<stripe_price_id_starter>":"starter","<stripe_price_id_growth>":"growth","<paystack_plan_code_pro>":"pro"}
+
+# Flutterwave / Tranzak (docs/billing-mobile-money.md): add these, and use this BILLING_PLAN_MAP instead of the example
+# above (add your Stripe/Paystack ids to the same map if you use them)
+# BILLING_PLAN_MAP={"XAF:20000":"starter","XAF:60000":"growth","XAF:160000":"pro"}
+# FLUTTERWAVE_WEBHOOK_HASH=<FLUTTERWAVE_WEBHOOK_HASH>
+# FLUTTERWAVE_SECRET_KEY=<FLUTTERWAVE_SECRET_KEY>
+# TRANZAK_WEBHOOK_AUTH_KEY=<TRANZAK_WEBHOOK_AUTH_KEY>
+# TRANZAK_APP_ID=<TRANZAK_APP_ID>
+# TRANZAK_APP_KEY=<TRANZAK_APP_KEY>
+
+# Pay now links and WhatsApp billing notices (docs/billing-notices.md)
+# PAY_LINK_SECRET=<PAY_LINK_SECRET>
+# PUBLIC_BASE_URL=https://api.example.com
+# BILLING_NOTICE_PHONE_NUMBER_ID=<YOUR_OWN_PHONE_NUMBER_ID>
+
+# Voice notes, optional (docs/voice-notes.md)
+# ELEVENLABS_API_KEY=<ELEVENLABS_API_KEY>
 
 # Admin API (onboarding + internal portal)
 ADMIN_API_TOKEN=<ADMIN_API_TOKEN>
@@ -613,12 +632,12 @@ outside it) need an approved template.
 1. WhatsApp Manager → Message templates → **Create template**.
 2. Category **Utility**, name **`billing_paused_notice`**, language **English (`en`)** (these are the defaults
    in `billing_notifications`; add more languages under the same name if tenants need them).
-3. Example body (keep it transactional, no promotions):
-   > Hello, the WhatsApp assistant for {{1}} is paused because the subscription payment for the period ending
-   > {{2}} did not go through. Please update your payment details to resume service.
+3. Use the wording, variables and Pay now button in [docs/billing-notices.md](docs/billing-notices.md): the app fills in
+   exactly those. Keep it transactional, no promotions.
 4. Submit with sample values. Approval usually takes minutes to a day; a rejected template can be edited and
    resubmitted.
-5. Template **sending is not implemented yet** (gap 3). Approval now avoids a wait later.
+5. Create `billing_renewal_reminder` as well, and create both templates in French and English. The app sends them
+   automatically once Meta approves them.
 
 ## 13. Backups
 
@@ -700,8 +719,8 @@ Never point the smoke test at a real tenant's number: it creates a contact and m
 5. **Real round trip.** Add your own phone as a test recipient in API Setup, message the staging number, and
    confirm a reply arrives. Send a message that should trigger escalation and confirm the contact is paused
    (`bot_paused = true`) and no `[HANDOFF]` text reaches the phone.
-6. Clean up when done. Whether this cascades to phone numbers, contacts and messages depends on the base
-   schema's FKs (gap 1); if it errors, delete the child rows for that tenant first.
+6. Clean up when done. This also deletes the staging tenant's phone numbers, contacts and
+   messages.
 
    ```sql
    DELETE FROM tenants WHERE business_name = 'STAGING - smoke';
@@ -709,7 +728,7 @@ Never point the smoke test at a real tenant's number: it creates a contact and m
 
 ## 15. Go-live checklist
 
-- [ ] Gaps 1 and 2 in section 0 resolved; base schema and pg_cron job verified (`cron.job_run_details` shows a successful run)
+- [ ] All files `db/00` to `db/09` run and gap 2 in section 0 handled; base schema and pg_cron job verified (`cron.job_run_details` shows a successful run)
 - [ ] `ssh root@` refused, password SSH refused, `ufw status` shows only 22/80/443
 - [ ] `psql` from outside the VPS to 5432/6432 times out
 - [ ] RLS query in step 5 shows `t / t` for all five tables; runtime and ingress roles have `rolbypassrls = f`
@@ -717,7 +736,7 @@ Never point the smoke test at a real tenant's number: it creates a contact and m
 - [ ] `https://api.example.com/health` OK with a valid certificate
 - [ ] Meta webhook verified, `messages` field subscribed, app subscribed to the WABA, app in Live mode
 - [ ] Stripe/Paystack test events return 200 and appear in `billing_events` with status `applied`
-- [ ] `billing_paused_notice` template approved
+- [ ] `billing_paused_notice` and `billing_renewal_reminder` templates approved in French and English
 - [ ] Nightly dump present, off-site copy present, one restore tested
 - [ ] Smoke test passed on the staging tenant, staging tenant deleted
 - [ ] Hostinger snapshot taken after the first clean deploy

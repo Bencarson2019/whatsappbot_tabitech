@@ -4,11 +4,11 @@ Endpoints: `POST /webhooks/billing/flutterwave` and `POST /webhooks/billing/tran
 
 ## Placeholders to decide
 
-These are working defaults only, not final business decisions:
+The prices were set on 22 Dec 2026. The other two are still working defaults:
 
 | Placeholder | Current value | Where to change it |
 |---|---|---|
-| XAF price per plan | starter 15,000, growth 40,000, pro 120,000 | `BILLING_PLAN_MAP` env var (no code change) |
+| XAF price per plan | starter 20,000, growth 60,000, pro 160,000 | `BILLING_PLAN_MAP` env var (no code change) |
 | Grace before `past_due` | 3 days | `c_grace` in `db/07_prepaid_mobile_money_billing.sql`, re-run the file |
 | Early payment for another plan | switches plan and quota immediately | `apply_billing_transition` in `db/07` (alternative: apply at next period) |
 
@@ -21,7 +21,7 @@ These are working defaults only, not final business decisions:
 | `TRANZAK_WEBHOOK_AUTH_KEY` | Auth key set on the Tranzak webhook in the developer portal |
 | `TRANZAK_APP_ID`, `TRANZAK_APP_KEY` | Tranzak developer portal app credentials |
 | `TRANZAK_API_BASE` | Leave unset for live; `https://sandbox.dsapi.tranzak.me` for sandbox |
-| `BILLING_PLAN_MAP` | Add one key per price you sell, `"<CURRENCY>:<amount>"`. **Placeholder prices**, not decided yet: `{"XAF:15000":"starter","XAF:40000":"growth","XAF:120000":"pro"}` |
+| `BILLING_PLAN_MAP` | Add one key per price you sell, `"<CURRENCY>:<amount>"`. Current prices: `{"XAF:20000":"starter","XAF:60000":"growth","XAF:160000":"pro"}` |
 
 Register the webhook URL in each dashboard. For Tranzak, use webhooks rather than `callbackUrl` on the payment request (their docs say not to combine them).
 
@@ -57,11 +57,8 @@ one month:
 - A tenant can pay with Flutterwave one month and Tranzak the next. Moving between a prepaid provider and
   Stripe/Paystack is still a `subscription_mismatch` and needs a manual change.
 
-## Still to build
+## Payment links and reminders
 
-- Creating the payment: a server-side "Pay now" link (Flutterwave Standard or Tranzak `POST /xp021/v1/request/create`)
-  using `buildPaymentReference(tenantId)` and the plan's XAF amount. Nothing in this repo creates payments yet.
-- Renewal reminders: a WhatsApp template a few days before `paid_through` with that link (`renewal_reminder` already
-  exists in `billing_notifications.notice_reason`).
+- Pay now links and renewal reminders are built: see [billing-notices.md](billing-notices.md).
 - Tranzak's mobile-wallet charge endpoint limits `mchTransactionRef` to 32 characters; our reference is 50+ and fits the
   64-character web-redirect request endpoint only.
