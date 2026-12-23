@@ -13,6 +13,7 @@ import { registerManualPaymentRoute } from './billing-manual.js';
 import { registerCheckoutRoutes } from './billing-checkout.js';
 import { createBillingNoticeSender } from './billing-notices.js';
 import { registerOnboardingRoute } from './onboarding.js';
+import { createCampaignSender } from './campaign-sender.js';
 import { registerInboxRoutes, registerInboxAdminRoutes } from './inbox.js';
 import { createMailerFromEnv } from './lib/mailer.js';
 import { registerPortalRoutes } from './portal.js';
@@ -79,7 +80,7 @@ const tokenResolver = tokenKeyRing
   ? createTokenResolver({ runtimePool, keyRing: tokenKeyRing, fallbackToken: WHATSAPP_TOKEN || null })
   : null;
 console.log(`per-tenant WhatsApp tokens: ${tokenKeyRing ? `on (active key ${tokenKeyRing.activeKeyId})` : 'off (WHATSAPP_TOKEN for every tenant)'}`);
-const { processEvent, processStatus, sendWhatsAppText, sendWhatsAppFile, fetchWhatsAppFile } = createPipeline({
+const { processEvent, processStatus, processPreference, getToken, sendWhatsAppMessage, sendWhatsAppText, sendWhatsAppFile, fetchWhatsAppFile } = createPipeline({
   runtimePool,
   ingressPool,
   transcriber,
@@ -156,14 +157,15 @@ app.post('/webhooks/whatsapp', webhookLimiter, express.raw({ type: '*/*', limit:
 
   // No database work before the ACK. When the queue is full or the app is stopping, refuse instead: Meta delivers a
   // refused webhook again later, and never one that got a 200.
-  const { messages, statuses } = parseWebhookPayload(payload);
-  if (stopping || !queue.hasRoom(messages.length + statuses.length)) {
+  const { messages, statuses, preferences } = parseWebhookPayload(payload);
+  if (stopping || !queue.hasRoom(messages.length + statuses.length + preferences.length)) {
     console.error(stopping ? 'stopping: webhook refused, Meta will deliver it again' : 'queue full: webhook refused, Meta will deliver it again');
     return res.status(503).send('Busy');
   }
   res.status(200).send('EVENT_RECEIVED');
 
   for (const evt of messages) enqueue(() => processEvent(evt), `${evt.kind} message ${evt.wamid}`);
+  for (const p of preferences) enqueue(() => processPreference(p), 'marketing preference');
   for (const status of statuses) {
     const label = `status ${status.id}`;
     enqueue(async () => {
@@ -203,7 +205,17 @@ if (BILLING_DATABASE_URL) {
 }
 const mailer = createMailerFromEnv(process.env);
 console.log(`password reset emails: ${mailer ? 'on' : 'off (needs SMTP_HOST, SMTP_USER, SMTP_PASSWORD and MAIL_FROM)'}`);
+// Campaigns go out between these hours, Cameroon time, for clients on these plans.
+const campaignPlans = (process.env.CAMPAIGN_PLANS || 'growth,pro,custom').split(',').map((p) => p.trim()).filter(Boolean);
+const [fromHour, toHour] = (process.env.CAMPAIGN_HOURS || '8-20').split('-').map(Number);
+if (!(Number.isInteger(fromHour) && Number.isInteger(toHour) && fromHour >= 0 && fromHour < toHour && toHour <= 24)) throw new Error('CAMPAIGN_HOURS must look like 8-20');
+const campaignSender = createCampaignSender({ pool: runtimePool, sendWhatsAppMessage, plans: campaignPlans, fromHour, toHour });
+campaignSender.start();
 registerInboxRoutes(app, runtimePool, {
+  campaigns: {
+    getToken, sendWhatsAppMessage, graphVersion: GRAPH_API_VERSION, plans: campaignPlans, hours: [fromHour, toHour],
+    priceXaf: Number(process.env.CAMPAIGN_PRICE_XAF) || null
+  },
   sendWhatsAppText, sendWhatsAppFile, fetchWhatsAppFile, mailer, maxStoredBytes: Number(process.env.INBOX_FILES_MAX_MB || 1024) * 1024 * 1024
 });
 if (ADMIN_API_TOKEN) {
@@ -237,6 +249,7 @@ async function shutdown(signal) {
   console.log(`${signal} received, finishing ${queue.size()} queued event(s)`);
   server.close();
   server.closeIdleConnections();
+  await campaignSender.stop();
   const drained = await queue.drain(Number(SHUTDOWN_TIMEOUT_MS));
   if (!drained) console.error(`stopped with ${queue.size()} event(s) unfinished`);
   await Promise.allSettled(pools.map((pool) => pool.end()));

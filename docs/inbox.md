@@ -109,6 +109,7 @@ Admin: `POST /api/admin/tenants/:tenantId/portal-users` with `{ email, display_n
 The page asks for updates every 4 seconds (15 in the background). `LISTEN/NOTIFY` is not used because it does not work
 through PgBouncer in transaction mode.
 
-## Not in this phase
+## Campaigns
 
-Assignment, notes, labels, quick replies, opening and sending files, and closing a conversation come in phase 2.
+Offers to many customers are on their own page, `/campaigns`, for owners and managers: see `docs/campaigns.md`. In a
+conversation, staff can record whether the customer accepts offers (under **Labels and notes**).
