@@ -3,7 +3,7 @@ import express from 'express';
 import { UUID_RE, createRateLimiter } from './lib/security.js';
 import { cleanFileName } from './lib/inbox-files.js';
 import { MAX_DOCUMENT_BYTES, MAX_DOCUMENT_CHARS, cleanText, documentKind, extractText, saveDocument } from './lib/documents.js';
-import { cleanFlow } from './lib/flows.js';
+import { cleanFlow, matchFlow } from './lib/flows.js';
 import { BUSINESS_TYPES, flowSet, insertFlow } from './lib/flow-sets.js';
 import { cleanVariables, describeTemplate } from './lib/templates.js';
 import { readAccount } from './campaigns.js';
@@ -118,10 +118,25 @@ export function registerAutomationRoutes(router, { staff, managers, idParam, han
     const flow = cleanFlow(req.body);
     if (flow.error) return res.status(400).json(flow);
     const row = await inTenant(req, async (client) => (await count(client, 'wa_flows', req) >= MAX_FLOWS ? null
-      : (await insertFlow(client, req.staff.tenant_id, flow, true)).rows[0]));
+      : (await insertFlow(client, req.staff.tenant_id, flow, req.body.is_active !== false)).rows[0]));
     if (!row) return res.status(409).json({ error: 'limit' });
     audit('flow_added', req, { id: row.id });
     return res.status(201).json(row);
+  }));
+  // The phone preview of the builder: runs an unsaved flow with the bot's own code. Sends and stores nothing.
+  router.post('/flows/try', ...managers, json, handle(async (req, res) => {
+    const flow = cleanFlow(req.body?.flow);
+    if (flow.error) return res.status(400).json(flow);
+    const { text, option, step, fields, labels } = req.body;
+    const id = '00000000-0000-0000-0000-000000000000';
+    const plain = Object.fromEntries(Object.entries(fields ?? {}).filter(([, v]) => typeof v === 'string').slice(0, 50));
+    const found = matchFlow([{ id, ...flow }], {
+      text: String(text ?? '').slice(0, 4096), replyId: Number.isInteger(option) ? `flow:${id}:${step}:${option}` : undefined,
+      last: typeof step === 'string' ? { flow_id: id, flow_step: step } : undefined, isFirst: req.body.first === true,
+      contact: { name: req.staff.display_name, fields: plain, labels: Array.isArray(labels) ? labels.slice(0, 50) : [] }
+    });
+    return res.json({ messages: (found?.steps ?? []).map((s) => ({ step: s.id, text: s.text, options: (s.options ?? []).map((o) => o.title) })),
+      labels: found?.labels ?? [], save: found?.save ?? null, staff: found?.staff ?? false, ai: !found?.staff && !found?.steps.length });
   }));
   // Added switched off, so nothing changes for customers until the manager has read them.
   router.post('/flows/set', ...managers, json, handle(async (req, res) => {

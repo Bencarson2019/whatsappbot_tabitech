@@ -243,6 +243,30 @@ test('shared chats go round the available staff, and back to everyone when nobod
   assert.equal((await contact(A, '237699000011')).paused_by_user_id, null);
 });
 
+test('a chatbot asks, keeps the answer on that client\'s contact only, and the preview sends nothing', { skip }, async () => {
+  const flow = { name: 'Devis', keywords: ['devis'], is_active: false, steps: [
+    { id: 's1', type: 'question', text: 'Quel quartier ?', save_as: 'Quartier', next: 's2', x: 300, y: 20 },
+    { id: 's2', text: 'Noté : {{Quartier}}.', next: 'staff', x: 600, y: 20 }] };
+  const tried = (await api(A, 'POST', '/flows/try', { flow, text: 'Akwa', step: 's1' })).body;
+  assert.deepEqual([tried.messages[0].text, tried.save, tried.staff], ['Noté : Akwa.', { field: 'Quartier', value: 'Akwa' }, true]);
+  assert.equal((await api(A, 'POST', '/flows/try', { flow: { ...flow, steps: [{ ...flow.steps[0], next: 's9' }] }, text: 'x' })).body.step, 's1');
+  assert.equal(sends.length, 0);
+  const { body: { id } } = await api(A, 'POST', '/flows', flow);
+  assert.deepEqual((await api(A, 'GET', '/automation')).body.flows.map((f) => [f.is_active, f.steps[1].x]), [[false, 600]]);
+  await api(A, 'POST', `/flows/${id}/active`, { on: true });
+  await receive(B, W1, 'devis');
+  sends.length = 0;
+  claude.length = 0;
+  await receive(A, W1, 'Devis');
+  await receive(A, W1, 'Bonabéri');
+  assert.deepEqual(sends.slice(0, 2).map((m) => m.text.body), ['Quel quartier ?', 'Noté : Bonabéri.']);
+  assert.equal(sends.length, 3, 'then the handover message');
+  assert.equal(claude.length, 0);
+  assert.deepEqual((await contact(A, W1)).custom_fields, { Quartier: 'Bonabéri' });
+  assert.deepEqual((await contact(B, W1)).custom_fields, {});
+  assert.equal((await contact(A, W1)).bot_paused, true);
+});
+
 test('events go to the client\'s own workflow, signed, retried, and only when set up', { skip }, async () => {
   await receive(A, W1, 'Bonjour');
   await runner.runOnce();

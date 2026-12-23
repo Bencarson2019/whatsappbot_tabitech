@@ -74,7 +74,7 @@ async function api(method, path, body) {
   } catch { throw new ApiError('network'); }
   const answer = await res.json().catch(() => ({}));
   if (res.status === 401) { location.assign('/inbox'); throw new ApiError('other'); }
-  if (!res.ok) throw new ApiError(res.status === 429 ? 'rate' : answer.reason ?? answer.error, answer.detail);
+  if (!res.ok) throw Object.assign(new ApiError(res.status === 429 ? 'rate' : answer.reason ?? answer.error, answer.detail), { step: answer.step });
   return answer;
 }
 function show(err) {

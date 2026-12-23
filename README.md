@@ -27,7 +27,7 @@ Multi-tenant WhatsApp Cloud API + Claude + PostgreSQL (RLS) service.
 - `tests/smoke-test.sh` webhook smoke test; `tests/unit/` offline unit tests (`npm test`, mocked network and database)
 - `docs/inbox.md` staff inbox (`/inbox`): logins, roles, takeover, assignment, labels, notes, files, password reset by email code
 - `docs/campaigns.md` WhatsApp campaigns (`/campaigns`): consent, contact import, templates, sending rules
-- `docs/automation.md` automation (`/automation`): documents for the AI, ready-made chat menus by business type, follow-ups, sharing chats, Pabbly Connect events
+- `docs/automation.md` automation (`/automation`): documents for the AI, drag-and-drop chatbot builder (`/builder`) with ready-made menus by business type, follow-ups, sharing chats, Pabbly Connect events
 - `docs/security-rules.md`, `docs/breach-response.md`, `docs/ci-cd.md` security rules and what enforces them, what to do in a breach, automatic checks and deployment
 - `docs/voice-notes.md` voice-note transcription: flow, provider choice, cost
 - `docs/manual-payments.md` recording cash and bank payments

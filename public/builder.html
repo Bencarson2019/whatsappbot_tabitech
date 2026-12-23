@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <meta name="robots" content="noindex"/>
+  <link rel="icon" href="data:,"/>
+  <link rel="stylesheet" href="/inbox.css"/>
+  <link rel="stylesheet" href="/builder.css"/>
+  <title>WA Desk AI</title>
+</head>
+<body>
+  <div id="page" class="builder" hidden>
+    <header class="top">
+      <strong id="title"></strong>
+      <nav>
+        <span id="state" class="tag"></span>
+        <button id="switch" class="link" type="button"></button>
+        <a class="link" href="/automation" data-t="automation"></a>
+        <button id="lang" class="link" type="button"></button>
+      </nav>
+    </header>
+    <div class="tools">
+      <div id="palette" class="palette" role="group"></div>
+      <span class="spacer"></span>
+      <button id="undo" type="button" data-t="undo" disabled></button>
+      <button id="arrange" type="button" data-t="arrange"></button>
+      <button id="save" class="primary" type="button" data-t="save"></button>
+    </div>
+    <div class="messages-row">
+      <p id="error" class="error" role="alert"></p>
+      <p id="done" class="ok" role="status"></p>
+    </div>
+    <main id="board" class="board">
+      <div id="sheet" class="sheet"><svg id="lines" class="lines" aria-hidden="true"></svg></div>
+    </main>
+    <aside class="side">
+      <div id="side-tabs" class="filters" role="group">
+        <button type="button" data-side="panel" aria-pressed="true" data-t="blockTab"></button>
+        <button type="button" data-side="phone" aria-pressed="false" data-t="tryTab"></button>
+      </div>
+      <form id="panel"></form>
+      <section id="phone" class="phone" hidden>
+        <div class="phone-top"><strong id="phone-name"></strong><button id="restart" class="link" type="button" data-t="restart"></button></div>
+        <div id="chat" class="chat" role="log" tabindex="0"></div>
+        <form id="say"><input name="text" maxlength="1000" autocomplete="off" required/><button class="primary" type="submit" data-t="send"></button></form>
+      </section>
+    </aside>
+  </div>
+  <script src="/shared.js" defer></script>
+  <script src="/builder.js" defer></script>
+</body>
+</html>
