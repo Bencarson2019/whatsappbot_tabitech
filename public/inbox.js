@@ -500,7 +500,7 @@ async function change(fn) {
 let infoKey = '';
 function renderInfo(c) {
   $('assign-box').hidden = !c.with_staff;
-  const key = JSON.stringify([lang, c.id, c.assigned_to, c.label_ids, c.marketing_status, thread.notes, setup]);
+  const key = JSON.stringify([lang, c.id, c.assigned_to, c.label_ids, c.marketing_status, c.fields, thread.notes, setup]);
   if (key === infoKey) return; // leave an open list or a half-written note alone
   infoKey = key;
   const people = setup.team.map((p) => new Option(p.display_name, p.id));
@@ -520,6 +520,8 @@ function renderInfo(c) {
   $('consent').textContent = t.consent[c.marketing_status];
   $('consent-change').textContent = yes ? t.consentNo : t.consentYes;
   $('consent-form').hidden = true;
+  // What the customer answered to the chatbot's questions, and columns of an imported list.
+  $('fields').replaceChildren(...Object.entries(c.fields).flatMap(([name, value]) => [el('dt', '', name), el('dd', '', String(value))]));
   if (!setup.labels.length) $('label-picker').append(el('span', 'hint', t.noLabels));
   $('notes').replaceChildren(...thread.notes.map((n) => {
     const li = el('li', '', n.body);

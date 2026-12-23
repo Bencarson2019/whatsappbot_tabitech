@@ -46,16 +46,7 @@
           <label><span data-t="readyMade"></span><select name="business_type"></select></label>
           <button type="submit" data-t="addSet"></button>
         </form>
-        <button id="new-flow" class="primary" type="button" data-t="newFlow"></button>
-        <form id="flow-form" class="card" hidden>
-          <label><span data-t="flowName"></span><input name="name" maxlength="80" required/></label>
-          <label><span data-t="keywords"></span><input name="keywords" maxlength="1000"/></label>
-          <label class="check"><input name="match_anywhere" type="checkbox"/><span data-t="matchAnywhere"></span></label>
-          <label class="check"><input name="on_first_message" type="checkbox"/><span data-t="onFirst"></span></label>
-          <div id="steps"></div>
-          <button id="add-step" type="button" data-t="addStep"></button>
-          <p><button class="primary" type="submit" data-t="save"></button> <button id="close-flow" class="link" type="button" data-t="close"></button></p>
-        </form>
+        <p><a class="primary button" href="/builder" data-t="newFlow"></a></p>
         <ul id="flow-list" class="cards"></ul>
       </section>
 

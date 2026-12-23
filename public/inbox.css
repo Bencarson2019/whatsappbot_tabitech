@@ -168,3 +168,9 @@ a.banner { display: block; margin-bottom: .6rem; }
 .wide ul.plain { padding-left: 1.2rem; }
 .wide ul.plain li { margin: .4rem 0; }
 #connect { font-size: 1.05rem; padding: .7rem 1.2rem; }
+a.button { display: inline-block; padding: .5rem .9rem; border: 1px solid var(--line); border-radius: 8px; color: inherit; text-decoration: none; }
+a.primary.button { border-color: var(--accent); color: var(--panel); }
+.fields { display: grid; grid-template-columns: auto 1fr; gap: .2rem .8rem; margin: .6rem 0; font-size: .9rem; }
+.fields:empty { display: none; }
+.fields dt { color: var(--quiet); }
+.fields dd { margin: 0; overflow-wrap: anywhere; }

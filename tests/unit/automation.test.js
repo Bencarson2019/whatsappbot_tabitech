@@ -26,21 +26,21 @@ const tap = (i, title, flow = FLOW) => matchFlow([flow], { text: title, replyId:
 
 test('flows: taps, typed options, keywords, first message, and everything else for the AI', () => {
   const say = (text, o = {}) => matchFlow([{ ...FLOW, ...o.flow }], { text, last: o.last, isFirst: o.isFirst });
-  assert.equal(tap(0, 'Tarifs').step.id, 's2');
+  assert.equal(tap(0, 'Tarifs').steps[0].id, 's2');
   assert.equal(tap(1, 'Un conseiller').staff, true);
-  assert.equal(tap(2, 'Autre'), null);
+  assert.deepEqual([tap(2, 'Autre').steps, tap(2, 'Autre').staff], [[], false], 'nothing to send: the AI answers');
   assert.equal(tap(0, 'Ancien titre'), null, 'the menu changed since');
   const last = { flow_id: FLOW.id, flow_step: 's1' };
-  assert.equal(say('1', { last }).step.id, 's2');
-  assert.equal(say('tarifs !', { last }).step.id, 's2');
+  assert.equal(say('1', { last }).steps[0].id, 's2');
+  assert.equal(say('tarifs !', { last }).steps[0].id, 's2');
   assert.equal(say('1'), null);
-  assert.equal(say('PRIX ?').step.id, 's1');
-  assert.equal(say('Frais de scolarité').step.id, 's1');
+  assert.equal(say('PRIX ?').steps[0].id, 's1');
+  assert.equal(say('Frais de scolarité').steps[0].id, 's1');
   assert.equal(say('quel est le prix du pagne ?'), null);
-  assert.equal(say('quel est le prix du pagne ?', { flow: { match_anywhere: true } }).step.id, 's1');
+  assert.equal(say('quel est le prix du pagne ?', { flow: { match_anywhere: true } }).steps[0].id, 's1');
   assert.equal(say('prixes', { flow: { match_anywhere: true } }), null);
   assert.equal(say('???', { flow: { match_anywhere: true } }), null);
-  assert.equal(say('coucou', { isFirst: true, flow: { on_first_message: true } }).step.id, 's1');
+  assert.equal(say('coucou', { isFirst: true, flow: { on_first_message: true } }).steps[0].id, 's1');
   assert.equal(say('coucou', { flow: { on_first_message: true } }), null);
 });
 
@@ -58,6 +58,44 @@ test('flows: what cannot be sent is refused', () => {
   const list = stepMessage(FLOW.id, four).interactive;
   assert.equal(list.type, 'list');
   assert.ok(list.action.button.length <= 20);
+});
+
+test('chatbot: questions, conditions, saved answers and several messages in a row', () => {
+  const label = '22222222-2222-4222-8222-222222222222';
+  const flow = { id: FLOW.id, ...cleanFlow({ name: 'Devis', keywords: ['devis'], steps: [
+    { id: 's1', text: 'Bonjour {{name}}, merci.', next: 's2', x: 10.4, y: -5 },
+    { id: 's2', type: 'condition', rule: { test: 'field_known', field: 'Quartier' }, yes: 's4', no: 's3' },
+    { id: 's3', type: 'question', text: 'Quel quartier ?', save_as: 'Quartier', next: 's4', label_id: label },
+    { id: 's4', type: 'condition', rule: { test: 'field_is', field: 'Quartier', value: 'akwa, bonabéri' }, yes: 's5', no: 'staff' },
+    { id: 's5', text: 'Livraison gratuite à {{Quartier}}.', options: [] }] }) };
+  assert.deepEqual([flow.steps[0].x, flow.steps[0].y], [10, 0]);
+  const say = (text, o = {}) => matchFlow([flow], { text, contact: { name: 'Ama', ...o.contact }, last: o.last, now: o.now });
+  const first = say('devis');
+  assert.deepEqual(first.steps.map((s) => s.text), ['Bonjour Ama, merci.', 'Quel quartier ?']);
+  assert.deepEqual(first.labels, [label]);
+  const last = { flow_id: flow.id, flow_step: 's3', at: '2026-12-23T10:00:00Z' };
+  const now = new Date('2026-12-23T12:00:00Z');
+  const near = say('Bonaberi, près du marché', { last, now });
+  assert.deepEqual([near.save, near.steps[0].text], [{ field: 'Quartier', value: 'Bonaberi, près du marché' }, 'Livraison gratuite à Bonaberi, près du marché.']);
+  assert.equal(say('Makepe', { last, now }).staff, true);
+  assert.equal(say('Makepe', { last, now: new Date('2026-12-25T12:00:00Z') }), null, 'a question from two days ago is over');
+  assert.deepEqual(say('devis', { contact: { fields: { Quartier: 'Akwa' } } }).steps.map((s) => s.id), ['s1', 's5'], 'not asked twice');
+
+  const open = (at) => matchFlow([{ ...flow, steps: [{ id: 's1', type: 'condition', rule: { test: 'hours', from: 8, to: 18, days: [1, 2, 3, 4, 5] }, yes: 'staff', no: 'ai' }] }], { text: 'devis', now: new Date(at) }).staff;
+  assert.equal(open('2026-12-23T07:30:00Z'), true, '8:30 in Douala, a Wednesday');
+  assert.equal(open('2026-12-23T17:00:00Z'), false, '18:00');
+  assert.equal(open('2026-12-26T10:00:00Z'), false, 'Saturday');
+});
+
+test('chatbot: circles, long rows of messages and incomplete blocks are refused, naming the block', () => {
+  const check = (...steps) => { const r = cleanFlow({ name: 'x', keywords: ['a'], steps }); return [r.error, r.step]; };
+  const msg = (n, next) => ({ id: `s${n}`, text: 'x', next });
+  assert.deepEqual(check(msg(1, 's2'), msg(2, 's1')), ['flow_too_long', 's1']);
+  assert.deepEqual(check(msg(1, 's2'), msg(2, 's3'), msg(3, 's4'), msg(4, 's5'), msg(5)), [undefined, undefined]);
+  assert.equal(check(msg(1, 's2'), msg(2, 's3'), msg(3, 's4'), msg(4, 's5'), msg(5, 's6'), msg(6))[0], 'flow_too_long');
+  assert.deepEqual(check(msg(1), { id: 's2', type: 'question', text: 'Nom ?', next: 's1' }), ['flow_steps', 's2']);
+  assert.deepEqual(check(msg(1), { id: 's2', type: 'condition', rule: { test: 'hours', from: 9, to: 9, days: [1] }, yes: 'ai', no: 'ai' }), ['flow_steps', 's2']);
+  assert.equal(check({ id: 's1', type: 'question', text: 'Nom ?', save_as: 'Nom', next: 's1' })[0], undefined, 'it waits for the customer each time');
 });
 
 function pdfWith(text) {

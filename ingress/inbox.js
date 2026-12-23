@@ -35,7 +35,7 @@ const CONVERSATION = `c.id, c.profile_name, c.wa_id, c.last_message_at, ${PAUSED
   ${UNREAD} AS unread, ${WINDOW_OPEN} AS can_reply, c.last_user_msg_at + INTERVAL '24 hours' AS window_ends_at,
   c.last_phone_number_id IS NOT NULL AS has_number, taker.display_name AS taken_over_by, CASE WHEN ${PAUSED} THEN c.paused_by_user_id END AS assigned_to,
   ARRAY(SELECT cl.label_id FROM wa_contact_labels cl WHERE cl.contact_id = c.id AND cl.tenant_id = c.tenant_id) AS label_ids,
-  c.marketing_status`;
+  c.marketing_status, c.custom_fields AS fields`;
 const TAKER_JOIN = 'LEFT JOIN portal_users taker ON taker.id = c.paused_by_user_id AND taker.tenant_id = c.tenant_id';
 const SENDER = `COALESCE(m.sender_type, CASE m.role WHEN 'user' THEN 'customer' ELSE 'bot' END)`;
 

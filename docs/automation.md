@@ -1,11 +1,11 @@
-# Automation: documents, chat menus, follow-ups, sharing chats, Pabbly Connect
+# Automation: documents, chatbot builder, follow-ups, sharing chats, Pabbly Connect
 
 Owners and managers set these up on `/automation`, in French or English. Needs `db/18_automation.sql`.
 
 ## Who answers a customer
 
-1. **A chat menu**, when the message starts one: a tapped button, a choice typed by name or number, or one of the menu's
-   words. Menus are optional and use no AI reply from the client's quota.
+1. **The client's chatbot**, when the message belongs to it: a tapped button, the answer to a question, a choice typed by name or
+   number, or one of its words. It is optional and uses no AI reply from the client's quota.
 2. **The AI**, for everything else. It needs no keywords. It uses the client's instructions and, when they fit the
    question, passages from the client's documents.
 3. **A person**, when a menu choice says so, when the AI hands over, or when staff take over in the inbox.
@@ -22,11 +22,26 @@ client. Only the text is kept, not the file. **See what the AI reads** shows it.
 - Files are opened in a separate thread with a memory limit and a deadline, so a broken file cannot stop the bot.
 - The AI is told that documents are information, not instructions.
 
-## Chat menus
+## Chatbot builder
 
-Each menu has words that start it, or starts on a new customer's first message. Each message can offer up to 10 choices
-(WhatsApp's limits: 20 letters for a choice; 3 or fewer show as buttons, more as a list). A choice leads to another message, the
-AI or a person, and a message can put a label on the customer.
+On `/builder`, opened from the Chatbot tab, owners and managers drag blocks and join them with lines, with a mouse, a finger or the
+keyboard. Words, or a new customer's first message, start the chatbot.
+
+| Block | What it does |
+| --- | --- |
+| **Start** | The words that start it |
+| **Send message** | Sends a text, with up to 10 buttons if wanted (20 letters each; 4 or more show as a list). Without buttons it can go straight on to the next block |
+| **Ask a question** | Waits for the answer and keeps it under a name, such as `Area`. Staff see it under **Labels and notes**; messages can repeat it as `{{Area}}`, and campaigns can use it |
+| **Condition** | Takes the Yes or No way: an answer contains a word, an answer is already known, the customer has a label, or it is opening time in Cameroon |
+
+Every way out leads to another block, a person, or the AI. Any sent message can also put a label on the customer.
+
+- **Try it** plays the unsaved chatbot in a phone preview, with the bot's own code (`ingress/lib/flows.js`). Nothing is sent or kept.
+- A new chatbot is saved switched off.
+- At most 40 blocks, and 5 messages in a row without waiting for the customer. Circles that never wait are refused.
+- A question or typed choice waits 24 hours; after that, the message is treated as a new one. Whatever the customer types next is taken
+  as the answer, except STOP. A voice note or picture is not: the AI answers it.
+- `{{name}}` is the customer's WhatsApp name.
 
 **Ready-made menus** exist in French and English for: school, clinic, shop, online shop, hardware store (quincaillerie), real
 estate, insurance, interior design, accounting/tax/registration, restaurant, other services, and general. Pick one on
@@ -38,7 +53,7 @@ messaging only in a list of countries, and on 2026-12-23 neither Cameroon nor an
 ([policy](https://whatsappbusiness.com/policy)). A client who sells such goods risks having its number blocked, whatever tool it
 uses.
 
-STOP and similar words cannot start a menu: they always refuse offers (see [campaigns.md](campaigns.md)).
+STOP and similar words cannot start a chatbot: they always refuse offers (see [campaigns.md](campaigns.md)).
 
 ## Follow-ups
 
@@ -81,4 +96,4 @@ Caddy must let 10 MB documents through: see the `@files` block in DEPLOY.md.
 
 Agreed order: pictures, link buttons and a reply count in campaigns, with a WhatsApp link and QR code tool; then forms, catalogue and
 payment links. Wanted, without a date: showing which click-to-WhatsApp ad a customer came from, and reminders for
-abandoned carts, which need a link to the client's online shop. A drag-and-drop menu builder is the last phase.
+abandoned carts, which need a link to the client's online shop. Pictures in the chatbot come with pictures in campaigns.

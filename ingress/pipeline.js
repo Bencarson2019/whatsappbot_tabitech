@@ -3,7 +3,7 @@ import { DEFAULT_MEDIA_HOSTS, downloadWhatsAppMedia } from './lib/media.js';
 import { TranscriptionError } from './lib/transcriber.js';
 import { assertMetaUrl } from './lib/wa-tokens.js';
 import { findKnowledge } from './lib/documents.js';
-import { findFlowStep, stepMessage, stepText } from './lib/flows.js';
+import { findFlowSteps, stepMessage, stepText } from './lib/flows.js';
 import { CONSENT_REPLY, consentIntent, setConsent } from './lib/consent.js';
 
 export const DEFAULT_SYSTEM_PROMPT =
@@ -407,7 +407,7 @@ export function createPipeline({
 
         // The client's own menus and fixed answers come before the AI and do not use its quota.
         if (evt.kind === 'text' && ['trialing', 'active'].includes(tenant.subscription_status)) {
-          const flow = await findFlowStep(client, tenantId, row.contact_id, row.message_id, evt);
+          const flow = await findFlowSteps(client, tenantId, row.contact_id, row.message_id, evt);
           if (flow) return { ...row, flow, claude_messages: [] };
         }
         return { ...row, claude_messages: await loadClaudeHistory(client, tenantId, row.contact_id) };
@@ -429,28 +429,30 @@ export function createPipeline({
       return;
     }
     if (state.flow) {
-      await deliverFlowStep(tenantId, evt, state.contact_id, state.flow, fail);
+      await deliverFlow(tenantId, evt, state.contact_id, state.flow, fail);
       return;
     }
     await deliverReply(tenant, evt, state.contact_id, state.claude_messages, fail);
   }
 
-  /** Sends one step of a chat flow. If it cannot be sent, the retry worker lets the AI answer instead. */
-  async function deliverFlowStep(tenantId, evt, contactId, { flowId, step, staff }, fail) {
-    const text = staff ? HANDOFF_FALLBACK_REPLY : stepText(step);
-    const metadata = { flow_id: flowId, ...(step ? { flow_step: step.id } : {}) };
-    let wamid;
-    try {
-      wamid = staff ? await sendWhatsAppText(tenantId, evt.phoneNumberId, evt, text)
-        : await sendWhatsAppMessage(tenantId, evt.phoneNumberId, evt, stepMessage(flowId, step));
-    } catch (err) {
-      await fail(tenantId, evt, 'whatsapp_send', err, contactId);
-      return;
-    }
-    try {
-      await saveAssistantReply(tenantId, contactId, wamid, text, staff === true, metadata);
-    } catch (err) {
-      await fail(tenantId, { ...evt, reply: { wamid, text, handoff: staff === true, metadata } }, 'save_reply', err, contactId);
+  /** Sends the messages of a chat flow, in order. If one cannot be sent, the retry worker lets the AI answer instead. */
+  async function deliverFlow(tenantId, evt, contactId, { flowId, steps, staff }, fail) {
+    const messages = steps.map((s) => ({ text: stepText(s), payload: stepMessage(flowId, s), metadata: { flow_id: flowId, flow_step: s.id } }));
+    if (staff) messages.push({ text: HANDOFF_FALLBACK_REPLY, handoff: true, metadata: { flow_id: flowId } });
+    for (const { text, payload, handoff = false, metadata } of messages) {
+      let wamid;
+      try {
+        wamid = payload ? await sendWhatsAppMessage(tenantId, evt.phoneNumberId, evt, payload) : await sendWhatsAppText(tenantId, evt.phoneNumberId, evt, text);
+      } catch (err) {
+        await fail(tenantId, evt, 'whatsapp_send', err, contactId);
+        return;
+      }
+      try {
+        await saveAssistantReply(tenantId, contactId, wamid, text, handoff, metadata);
+      } catch (err) {
+        await fail(tenantId, { ...evt, reply: { wamid, text, handoff, metadata } }, 'save_reply', err, contactId);
+        return;
+      }
     }
   }
 
