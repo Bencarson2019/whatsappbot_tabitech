@@ -136,7 +136,7 @@ ALTER TABLE wa_messages
 
 ALTER TABLE wa_messages DROP CONSTRAINT IF EXISTS chk_wa_messages_sender;
 ALTER TABLE wa_messages ADD CONSTRAINT chk_wa_messages_sender CHECK (
-    sender_type IS NULL OR (role = 'user' AND sender_type = 'customer') OR (role = 'assistant' AND sender_type IN ('bot', 'staff')));
+    sender_type IS NULL OR (role = 'user' AND sender_type = 'customer') OR (role = 'assistant' AND sender_type IN ('bot', 'staff', 'campaign')));
 ALTER TABLE wa_messages DROP CONSTRAINT IF EXISTS chk_wa_messages_delivery_status;
 ALTER TABLE wa_messages ADD CONSTRAINT chk_wa_messages_delivery_status CHECK (
     delivery_status IS NULL OR delivery_status IN ('sending', 'unknown', 'sent', 'delivered', 'read', 'failed'));
@@ -163,8 +163,9 @@ BEGIN
 END;
 $$;
 DROP TRIGGER IF EXISTS trg_wa_messages_touch_contact ON wa_messages;
+-- A campaign (db/16) shows in each conversation, but must not push thousands of silent ones to the top of the list.
 CREATE TRIGGER trg_wa_messages_touch_contact AFTER INSERT ON wa_messages
-    FOR EACH ROW EXECUTE FUNCTION wa_messages_touch_contact();
+    FOR EACH ROW WHEN (NEW.sender_type IS DISTINCT FROM 'campaign') EXECUTE FUNCTION wa_messages_touch_contact();
 REVOKE ALL ON FUNCTION wa_messages_touch_contact() FROM PUBLIC;
 
 -- Backfill for conversations that already exist.

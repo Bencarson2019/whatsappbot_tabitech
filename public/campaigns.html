@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <meta name="robots" content="noindex"/>
+  <link rel="icon" href="data:,"/>
+  <link rel="stylesheet" href="/inbox.css"/>
+  <title>WA Desk AI</title>
+</head>
+<body>
+  <div id="page" hidden>
+    <header class="top">
+      <strong id="business"></strong>
+      <nav><a class="link" href="/inbox" data-t="inbox"></a><button id="lang" class="link" type="button"></button></nav>
+    </header>
+    <main class="wide">
+      <div id="tabs" class="filters" role="group">
+        <button type="button" data-tab="campaigns" aria-pressed="true" data-t="campaigns"></button>
+        <button type="button" data-tab="contacts" aria-pressed="false" data-t="contacts"></button>
+        <button type="button" data-tab="templates" aria-pressed="false" data-t="templates"></button>
+      </div>
+      <p id="blocked" class="banner" hidden></p>
+      <p id="error" class="error" role="alert"></p>
+      <p id="done" class="ok" role="status"></p>
+
+      <section id="campaigns">
+        <button id="new" class="primary" type="button" data-t="newCampaign"></button>
+        <form id="campaign-form" class="card" hidden>
+          <h2 data-t="newCampaign"></h2>
+          <label><span data-t="campaignName"></span><input name="name" maxlength="80" required/></label>
+          <label><span data-t="template"></span><select name="template_id" required></select></label>
+          <p id="no-template" class="hint" data-t="noTemplate" hidden></p>
+          <div id="variables"></div>
+          <label id="number-box"><span data-t="fromNumber"></span><select name="phone_number_id"></select></label>
+          <fieldset id="audience">
+            <legend data-t="audience"></legend>
+            <p class="hint" data-t="audienceHelp"></p>
+            <div id="include-box"><p data-t="include"></p><div id="include" class="chips"></div></div>
+            <div id="exclude-box"><p data-t="exclude"></p><div id="exclude" class="chips"></div></div>
+          </fieldset>
+          <label><span data-t="when"></span><input name="scheduled_at" type="datetime-local"/></label>
+          <p id="hours" class="hint"></p>
+          <button type="submit" data-t="check"></button>
+          <button id="cancel-form" class="link" type="button" data-t="close"></button>
+          <div id="preview" hidden>
+            <p id="preview-people"></p>
+            <div class="msg campaign"><p id="preview-text"></p></div>
+            <div class="row"><label><span data-t="testNumber"></span><input id="test-number" type="tel" autocomplete="tel"/></label><button id="test" type="button" data-t="sendTest"></button></div>
+            <button id="launch" class="primary" type="button"></button>
+          </div>
+        </form>
+        <ul id="campaign-list" class="cards"></ul>
+      </section>
+
+      <section id="contacts" hidden>
+        <p id="contact-counts"></p>
+        <details class="card"><summary data-t="importTitle"></summary>
+          <form id="import-form">
+            <p class="hint" data-t="importHelp"></p>
+            <label><span data-t="file"></span><input name="file" type="file" accept=".csv,.txt,text/csv" required/></label>
+            <label><span data-t="consentHow"></span><input name="consent" maxlength="300" required/></label>
+            <label><span data-t="importLabel"></span><select name="label_id"></select></label>
+            <label class="check"><input name="confirmed" type="checkbox" required/><span data-t="consentConfirm"></span></label>
+            <button class="primary" type="submit" data-t="import"></button>
+          </form>
+        </details>
+        <div class="row"><input id="search" type="search" maxlength="80" autocomplete="off"/><select id="consent-filter"></select></div>
+        <ul id="contact-list" class="cards"></ul>
+        <button id="more" class="link" type="button" data-t="more" hidden></button>
+      </section>
+
+      <section id="templates" hidden>
+        <details id="template-new" class="card"><summary data-t="newTemplate"></summary>
+          <form id="template-form">
+            <p class="hint" data-t="templateHelp"></p>
+            <label><span data-t="templateName"></span><input name="name" maxlength="60" required/></label>
+            <label><span data-t="language"></span><select name="language"><option value="fr" lang="fr">Français</option><option value="en" lang="en">English</option></select></label>
+            <label><span data-t="category"></span><select name="category"></select></label>
+            <label><span data-t="body"></span><textarea name="body" rows="5" maxlength="1024" required></textarea></label>
+            <button id="add-variable" type="button" data-t="addVariable"></button>
+            <div id="examples"></div>
+            <label><span data-t="footer"></span><input name="footer" maxlength="60"/></label>
+            <p class="hint" data-t="stopButton"></p>
+            <button class="primary" type="submit" data-t="submitTemplate"></button>
+          </form>
+        </details>
+        <button id="refresh" type="button" data-t="refresh"></button>
+        <ul id="template-list" class="cards"></ul>
+      </section>
+    </main>
+  </div>
+  <script src="/campaigns.js" defer></script>
+</body>
+</html>

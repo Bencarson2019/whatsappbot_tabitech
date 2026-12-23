@@ -2,6 +2,7 @@ import { withTenant } from './lib/security.js';
 import { DEFAULT_MEDIA_HOSTS, downloadWhatsAppMedia } from './lib/media.js';
 import { TranscriptionError } from './lib/transcriber.js';
 import { assertMetaUrl } from './lib/wa-tokens.js';
+import { CONSENT_REPLY, consentIntent, setConsent } from './lib/consent.js';
 
 export const DEFAULT_SYSTEM_PROMPT =
   'You are a concise WhatsApp assistant.';
@@ -27,7 +28,7 @@ async function describeFailure(label, res) {
   const code = err?.code ?? err?.type;
   const detail = err?.error_data?.details ?? err?.message;
   const text = `${label} returned ${res.status}${code != null ? ` (${code})` : ''}${detail ? `: ${String(detail).slice(0, 300)}` : ''}`;
-  return Object.assign(new Error(text), { status: res.status });
+  return Object.assign(new Error(text), { status: res.status, code: Number.isInteger(err?.code) ? err.code : null });
 }
 
 /**
@@ -60,6 +61,7 @@ function describeOther(msg) {
 export function parseWebhookPayload(payload) {
   const messages = [];
   const statuses = [];
+  const preferences = []; // "stop / resume offers" chosen inside WhatsApp
   for (const entry of payload?.entry ?? []) {
     for (const change of entry?.changes ?? []) {
       const value = change?.value ?? {};
@@ -100,32 +102,43 @@ export function parseWebhookPayload(payload) {
           });
         }
       }
+      for (const p of value?.user_preferences ?? []) {
+        const phoneNumberId = value?.metadata?.phone_number_id;
+        if (p?.category !== 'marketing_messages' || !['stop', 'resume'].includes(p.value) || !phoneNumberId || !(p.wa_id || p.user_id)) continue;
+        preferences.push({ phoneNumberId, waId: p.wa_id ?? null, userId: p.user_id ?? null, status: p.value === 'stop' ? 'opted_out' : 'opted_in' });
+      }
       for (const status of value?.statuses ?? []) {
         if (status?.id && status?.status) statuses.push({ ...status, phoneNumberId: value?.metadata?.phone_number_id ?? null });
       }
     }
   }
-  return { messages, statuses };
+  return { messages, statuses, preferences };
 }
 
 /**
  * Claude requires alternating roles starting with "user". Rows can break that (paused bot, failed replies), so
  * consecutive same-role rows are merged, leading assistant rows dropped, and empty content skipped. Failed voice
  * notes and the "please send text" replies to them are left out; transcripts are labelled as voice notes.
+ * A campaign the customer is answering is kept as context in front of their message, so "yes" makes sense.
  */
 export function toClaudeMessages(rows) {
   const out = [];
+  let campaign = null;
   for (const { role, content, metadata } of rows) {
     if (role !== 'user' && role !== 'assistant') continue;
     if (metadata?.transcription_failed || metadata?.audio_fallback) continue;
     let text = String(content ?? '').trim();
     if (!text) continue;
     if (role === 'user' && metadata?.source === 'audio') text = `[voice note transcript] ${text}`;
+    if (!out.length && role === 'assistant') { // Claude's history must start with the customer
+      if (metadata?.campaign_id) campaign = text;
+      continue;
+    }
+    if (!out.length && campaign) text = `[Offer we sent this customer earlier: ${campaign}]\n\n${text}`;
     const last = out[out.length - 1];
     if (last && last.role === role) last.content += `\n\n${text}`;
     else out.push({ role, content: text });
   }
-  while (out.length && out[0].role !== 'user') out.shift();
   return out;
 }
 
@@ -381,6 +394,13 @@ export function createPipeline({
         );
         const row = r.rows[0];
         if (row && evt.waId && evt.userId) await linkUserId(client, tenantId, evt, 'after');
+        // STOP and START words are answered here, without the AI. START only undoes a STOP; otherwise it is a normal message.
+        const intent = row?.is_new_message && evt.kind === 'text' ? consentIntent(evt.textBody) : null;
+        if (intent) {
+          const changed = await setConsent(client, tenantId, row.contact_id, intent,
+            { source: 'customer', detail: clip(evt.textBody, 50), onlyFrom: intent === 'opted_in' ? 'opted_out' : null });
+          if (changed || intent === 'opted_out') return { ...row, consent: intent, claude_messages: [] };
+        }
         if (!row || !row.is_new_message || row.should_pause_bot || evt.audioFailed || evt.noReply || evt.kind === 'other') return { ...row, claude_messages: [] };
 
         return { ...row, claude_messages: await loadClaudeHistory(client, tenantId, row.contact_id) };
@@ -391,6 +411,16 @@ export function createPipeline({
     }
 
     if (!state?.is_new_message || state.should_pause_bot || evt.noReply || evt.kind === 'other') return;
+    if (state.consent) {
+      // The choice is already stored. If this confirmation cannot be sent, the AI must not answer in its place.
+      try {
+        const wamid = await sendWhatsAppText(tenantId, evt.phoneNumberId, evt, CONSENT_REPLY[state.consent]);
+        await saveAssistantReply(tenantId, state.contact_id, wamid, CONSENT_REPLY[state.consent], false, { consent: state.consent });
+      } catch (err) {
+        console.error('consent confirmation not sent', { tenantId, error: err.message });
+      }
+      return;
+    }
     await deliverReply(tenant, evt, state.contact_id, state.claude_messages, fail);
   }
 
@@ -514,6 +544,18 @@ export function createPipeline({
     return 'replied';
   }
 
+  /** A customer stopped or resumed offers in WhatsApp itself. "Resume" only undoes a stop: it is not a first opt-in. */
+  async function processPreference({ phoneNumberId, waId, userId, status }) {
+    const tenant = await resolveTenant(phoneNumberId);
+    if (!tenant?.tenant_id) return;
+    await withTenant(runtimePool, tenant.tenant_id, async (client) => {
+      const contact = (await client.query(
+        'SELECT id FROM wa_contacts WHERE tenant_id = $1::uuid AND (wa_id = $2 OR wa_user_id = $3) LIMIT 1', [tenant.tenant_id, waId, userId]
+      )).rows[0];
+      if (contact) await setConsent(client, tenant.tenant_id, contact.id, status, { source: 'whatsapp', onlyFrom: status === 'opted_in' ? 'opted_out' : null });
+    });
+  }
+
   /** Stores a delivery status. Returns false when no message or billing notice with that id exists (yet). */
   async function processStatus({ phoneNumberId = null, ...status }) {
     const err = status.errors?.[0];
@@ -545,7 +587,10 @@ export function createPipeline({
     loadClaudeHistory,
     saveAssistantReply,
     recordDeadLetter,
-    // Used by the staff inbox (ingress/inbox.js).
+    processPreference,
+    // Used by the staff inbox (ingress/inbox.js) and campaigns.
+    getToken,
+    sendWhatsAppMessage,
     sendWhatsAppText,
     sendWhatsAppFile,
     fetchWhatsAppFile

@@ -19,10 +19,12 @@ Multi-tenant WhatsApp Cloud API + Claude + PostgreSQL (RLS) service.
   12. `12_staff_inbox.sql` staff inbox: `portal_users`, `portal_sessions`, `portal_password_resets` (FORCE RLS), who sent each message and its delivery status, role `wa_portal_owner`
   13. `14_billing_fixes.sql` current versions of `resolve_wa_tenant`, `consume_tenant_ai_quota`, `rollover_tenant_billing_periods`, `apply_billing_transition` and `enqueue_billing_notices`; run it again after any re-run of `03`, `07`, `08` or `11` (`13` is unused)
   14. `15_team_tools.sql` inbox labels, notes, quick replies and stored files (FORCE RLS)
+  15. `16_campaigns.sql` marketing consent and its proof, templates, campaigns and recipients (FORCE RLS), `claim_campaign_recipients()`
 - `ingress/` Express service (`server.js` routes, `pipeline.js` message processing, `billing-webhook.js` + `billing-prepaid.js` (Flutterwave/Tranzak), `billing-checkout.js` ("Pay now" links), `billing-notices.js` (WhatsApp reminders), `onboarding.js`, `portal.js`; `lib/media.js` WhatsApp media download, `lib/transcriber.js` speech-to-text)
 - `public/` static pages (external scripts only, for `script-src 'self'`)
 - `tests/smoke-test.sh` webhook smoke test; `tests/unit/` offline unit tests (`npm test`, mocked network and database)
 - `docs/inbox.md` staff inbox (`/inbox`): logins, roles, takeover, assignment, labels, notes, files, password reset by email code
+- `docs/campaigns.md` WhatsApp campaigns (`/campaigns`): consent, contact import, templates, sending rules
 - `docs/security-rules.md`, `docs/breach-response.md`, `docs/ci-cd.md` security rules and what enforces them, what to do in a breach, automatic checks and deployment
 - `docs/voice-notes.md` voice-note transcription: flow, provider choice, cost
 - `docs/manual-payments.md` recording cash and bank payments
@@ -41,6 +43,8 @@ Per-tenant WhatsApp tokens (see `docs/per-tenant-whatsapp-tokens.md`): `WA_TOKEN
 Optional: `WHATSAPP_VERIFY_TOKEN` (GET handshake), `ANTHROPIC_MODEL`, `ANTHROPIC_EFFORT` (default `low`; set it empty for an older model that rejects it), `SHUTDOWN_TIMEOUT_MS` (default 60000: how long a restart waits for messages in progress), `INGRESS_DATABASE_URL`, `BILLING_DATABASE_URL` (enables `/webhooks/billing/:provider`, needs at least one configured provider and `BILLING_PLAN_MAP`; see `docs/billing-mobile-money.md` for Flutterwave and Tranzak and `docs/billing-notices.md` for pay links and reminders), `ADMIN_API_TOKEN` (+ `ADMIN_DATABASE_URL` for onboarding), `WORKER_CONCURRENCY`, `MAX_QUEUED_EVENTS`.
 
 Staff inbox (see `docs/inbox.md`): `SMTP_HOST`, `SMTP_PORT` (default 465), `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` turn on "Forgot password" codes by email. The inbox works without them.
+
+Campaigns (see `docs/campaigns.md`): `CAMPAIGN_PLANS` (default `growth,pro,custom`), `CAMPAIGN_HOURS` (default `8-20`, Cameroon time), `CAMPAIGN_PRICE_XAF` (Meta's price per marketing message, for the estimate on screen; none by default).
 
 Voice notes (see `docs/voice-notes.md`): `ELEVENLABS_API_KEY` turns transcription on with ElevenLabs Scribe. Also `TRANSCRIBER_PROVIDER` (`elevenlabs` | `openai` | `none`), `TRANSCRIBER_MODEL`, `TRANSCRIBER_LANGUAGE`, `TRANSCRIBER_API_KEY` + `TRANSCRIBER_BASE_URL` (OpenAI-compatible), `TRANSCRIBE_TIMEOUT_MS`, `MAX_AUDIO_BYTES`, `MEDIA_TIMEOUT_MS`, `MEDIA_HOST_ALLOWLIST`, `AUDIO_FALLBACK_REPLY`.
 

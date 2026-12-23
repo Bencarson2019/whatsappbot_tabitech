@@ -20,6 +20,8 @@ const T = {
     write: 'Écrire au client…', replyPauses: 'Si vous répondez, le bot se met en pause pour ce client.', handBackNote: 'Une fois la main rendue, le bot répondra au prochain message du client.',
     until: (t) => `Vous pouvez répondre jusqu'au ${t}.`, windowClosed: "WhatsApp n'autorise plus de réponse : le dernier message du client date de plus de 24 heures. Vous pourrez répondre dès qu'il écrira à nouveau.",
     noNumber: 'Vous pourrez répondre après le prochain message de ce client.', older: 'Messages plus anciens',
+    campaigns: 'Campagnes', campaign: 'Campagne', save: 'Enregistrer', consent: { opted_in: 'Accepte vos offres.', opted_out: 'Refuse vos offres.', unknown: 'Offres : jamais demandé.' },
+    consentYes: 'Le client accepte', consentNo: 'Le client refuse', consentHow: "Comment l'a-t-il dit ? Ex. : au téléphone",
     bot: 'Bot', you: 'Équipe', tagStaff: 'Équipe', tagNeeds: 'À traiter', noName: 'Client sans nom', noPhone: 'Numéro masqué par WhatsApp',
     sending: 'Envoi…', sent: 'Envoyé', delivered: 'Reçu', read: 'Lu', failed: "Échec de l'envoi", unknown: "Envoi non confirmé. Vérifiez avant d'envoyer à nouveau.",
     cardProblem: "Meta a refusé l'envoi : vérifiez la carte de paiement de votre compte WhatsApp Business.",
@@ -53,6 +55,8 @@ const T = {
     write: 'Write to the customer…', replyPauses: 'If you reply, the bot pauses for this customer.', handBackNote: "After you hand back, the bot answers the customer's next message.",
     until: (t) => `You can reply until ${t}.`, windowClosed: "WhatsApp no longer allows a reply: the customer's last message is over 24 hours old. You can reply as soon as they write again.",
     noNumber: "You can reply after this customer's next message.", older: 'Older messages',
+    campaigns: 'Campaigns', campaign: 'Campaign', save: 'Save', consent: { opted_in: 'Accepts your offers.', opted_out: 'Refuses your offers.', unknown: 'Offers: never asked.' },
+    consentYes: 'Customer accepts', consentNo: 'Customer refuses', consentHow: 'How did they say so? E.g. on the phone',
     bot: 'Bot', you: 'Staff', tagStaff: 'Staff', tagNeeds: 'Needs you', noName: 'Unnamed customer', noPhone: 'Number hidden by WhatsApp',
     sending: 'Sending…', sent: 'Sent', delivered: 'Delivered', read: 'Read', failed: 'Not sent', unknown: 'Not confirmed. Check before sending again.',
     cardProblem: 'Meta refused to send this: check the payment card on your WhatsApp Business account.',
@@ -135,6 +139,8 @@ function applyLanguage() {
   $('text').setAttribute('aria-label', t.write);
   $('note-form').elements.body.placeholder = t.notePlaceholder;
   $('note-form').elements.body.setAttribute('aria-label', t.notePlaceholder);
+  $('consent-form').elements.detail.placeholder = t.consentHow;
+  $('consent-form').elements.detail.setAttribute('aria-label', t.consentHow);
   $('attach').title = t.attach;
   $('attach').setAttribute('aria-label', t.attach);
   $('label-color').replaceChildren(...Object.entries(t.colors).map(([value, name]) => new Option(name, value)));
@@ -195,7 +201,7 @@ async function start() {
   $('auth').hidden = true;
   $('app').hidden = false;
   $('business').textContent = me.business_name;
-  $('open-staff').hidden = me.role === 'agent';
+  $('open-staff').hidden = $('open-campaigns').hidden = me.role === 'agent';
   lastNeeds = null;
   await loadSetup();
   renderThread();
@@ -413,7 +419,7 @@ function renderMessage(m) {
   if (m.file === 'ready') node.append(mediaNode(m));
   node.append(el('p', '', m.transcription_failed ? t.voiceFailed : messageText(m.type, m.text)));
   if (m.file === 'expired' && m.type !== 'audio') node.append(el('small', '', t.fileExpired));
-  const who = m.sender === 'bot' ? t.bot : m.sender === 'staff' ? m.staff_name || t.you : m.type === 'audio' ? t.voice : null;
+  const who = m.sender === 'bot' ? t.bot : m.sender === 'campaign' ? t.campaign : m.sender === 'staff' ? m.staff_name || t.you : m.type === 'audio' ? t.voice : null;
   const bad = m.delivery_status === 'failed' || m.delivery_status === 'unknown';
   node.append(el('small', bad ? 'error' : '', [who, time(m.created_at), m.sender === 'customer' ? null : t[m.delivery_status]].filter(Boolean).join(' · ')));
   // 131042 = Meta could not charge the client's card: something only they can fix, so say it plainly.
@@ -474,7 +480,7 @@ async function change(fn) {
 let infoKey = '';
 function renderInfo(c) {
   $('assign-box').hidden = !c.with_staff;
-  const key = JSON.stringify([lang, c.id, c.assigned_to, c.label_ids, thread.notes, setup]);
+  const key = JSON.stringify([lang, c.id, c.assigned_to, c.label_ids, c.marketing_status, thread.notes, setup]);
   if (key === infoKey) return; // leave an open list or a half-written note alone
   infoKey = key;
   const people = setup.team.map((p) => new Option(p.display_name, p.id));
@@ -490,6 +496,10 @@ function renderInfo(c) {
     button.addEventListener('click', () => change((id) => api('POST', `/conversations/${id}/labels`, { label_id: l.id, on: !on })));
     return button;
   }));
+  const yes = c.marketing_status === 'opted_in';
+  $('consent').textContent = t.consent[c.marketing_status];
+  $('consent-change').textContent = yes ? t.consentNo : t.consentYes;
+  $('consent-form').hidden = true;
   if (!setup.labels.length) $('label-picker').append(el('span', 'hint', t.noLabels));
   $('notes').replaceChildren(...thread.notes.map((n) => {
     const li = el('li', '', n.body);
@@ -504,6 +514,18 @@ function renderInfo(c) {
     return li;
   }));
 }
+// Refusing takes one press; accepting needs a word on how the customer said so, kept as proof.
+const setConsent = (status, detail) => change((id) => api('POST', `/contacts/${id}/consent`, { status, detail }));
+$('consent-change').addEventListener('click', () => {
+  if (thread.conversation.marketing_status === 'opted_in') { setConsent('opted_out'); return; }
+  $('consent-form').hidden = false;
+  $('consent-form').elements.detail.focus();
+});
+$('consent-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  setConsent('opted_in', event.target.elements.detail.value);
+  event.target.reset();
+});
 $('assign').addEventListener('change', () => change((id) => api('POST', `/conversations/${id}/assign`, { user_id: $('assign').value || null })));
 $('note-form').addEventListener('submit', (event) => {
   event.preventDefault();

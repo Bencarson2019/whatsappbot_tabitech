@@ -276,6 +276,8 @@ $PSQL -f db/12_staff_inbox.sql
 $PSQL -f db/14_billing_fixes.sql
 # 15. Inbox team tools: labels, notes, quick replies, files
 $PSQL -f db/15_team_tools.sql
+# 16. Campaigns: marketing consent, templates, campaigns. Run db/12 again first if this database had it before db/16
+$PSQL -f db/16_campaigns.sql
 ```
 
 Create the retry worker's login (`db/10` creates the `wa_dlq_worker` group role it belongs to):
@@ -665,7 +667,7 @@ one-time fee. See [docs/per-tenant-whatsapp-tokens.md](docs/per-tenant-whatsapp-
    - Click **Verify and save**. Meta calls `GET /webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=…&hub.challenge=…`
      and the app echoes the challenge.
 6. **Fields.** In Webhook fields, **Subscribe** to `messages` (inbound messages *and* delivery `statuses` arrive
-   on this field).
+   on this field), and to `user_preferences` (a customer stopping offers inside WhatsApp; see `docs/campaigns.md`).
 7. **Subscribe the app to the WABA** (needed for real numbers, not only the test number):
    ```bash
    curl -X POST "https://graph.facebook.com/v26.0/<WABA_ID>/subscribed_apps" \
@@ -801,14 +803,14 @@ Never point the smoke test at a real tenant's number: it creates a contact and m
 
 ## 15. Go-live checklist
 
-- [ ] All files `db/00` to `db/12`, then `db/14` and `db/15`, run; base schema and pg_cron job verified (`cron.job_run_details` shows a successful run)
+- [ ] All files `db/00` to `db/12`, then `db/14` to `db/16`, run; base schema and pg_cron job verified (`cron.job_run_details` shows a successful run)
 - [ ] `ssh root@` refused, password SSH refused, `ufw status` shows only 22/80/443
 - [ ] `psql` from outside the VPS to 5432/6432 times out
 - [ ] RLS query in step 5 shows `t / t` for all five tables; runtime and ingress roles have `rolbypassrls = f`
 - [ ] `apply_billing_transition` executable only by `wa_billing_webhook`
 - [ ] `https://api.example.com/health` OK with a valid certificate
 - [ ] `systemctl is-active whatsappbot whatsappbot-retry` prints `active` twice
-- [ ] Meta webhook verified, `messages` field subscribed, app subscribed to the WABA, app in Live mode
+- [ ] Meta webhook verified, `messages` and `user_preferences` fields subscribed, app subscribed to the WABA, app in Live mode
 - [ ] `WA_TOKEN_KEYS` set, with a copy kept outside the server
 - [ ] For each client: own token stored, and an active payment method on the client's WABA
 - [ ] Stripe/Paystack test events return 200 and appear in `billing_events` with status `applied`

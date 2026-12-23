@@ -50,6 +50,7 @@
     <header class="top">
       <strong id="business"></strong>
       <nav>
+        <a id="open-campaigns" class="link" href="/campaigns" data-t="campaigns" hidden></a>
         <button id="open-staff" class="link" type="button" data-t="settings" hidden></button>
         <button id="lang" class="link" type="button"></button>
         <button id="sign-out" class="link" type="button" data-t="signOut"></button>
@@ -85,6 +86,8 @@
         <details id="info" class="info">
           <summary id="info-summary"></summary>
           <div id="label-picker" class="chips" role="group"></div>
+          <div class="consent"><span id="consent"></span> <button id="consent-change" class="link" type="button"></button></div>
+          <form id="consent-form" hidden><input name="detail" maxlength="300" required/><button type="submit" data-t="save"></button></form>
           <ul id="notes" class="notes"></ul>
           <form id="note-form"><textarea name="body" rows="2" maxlength="2000" required></textarea><button type="submit" data-t="addNote"></button></form>
         </details>

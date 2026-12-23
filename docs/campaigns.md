@@ -1,0 +1,69 @@
+# Campaigns
+
+`https://<your domain>/campaigns` lets a client's owner and managers send an approved WhatsApp template to the customers
+who agreed to receive offers. French and English, phone and computer. It uses the inbox login. Needs `db/16_campaigns.sql`.
+
+## What a client needs
+
+- **Their own WhatsApp Business Account with a bank card**, saved with its WABA ID (`docs/per-tenant-whatsapp-tokens.md`).
+  Meta charges that card for each delivered marketing message; Tabitech pays nothing. The token needs
+  `whatsapp_business_management` as well as `whatsapp_business_messaging`.
+- **A plan that includes campaigns** (`CAMPAIGN_PLANS`, default `growth,pro,custom`) and a subscription that is active or
+  in its trial. Campaigns stop while a payment is due and continue after it.
+- In the Meta app, the webhook field **`user_preferences`** subscribed next to `messages`, so that a stop chosen inside
+  WhatsApp reaches the bot.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CAMPAIGN_PLANS` | `growth,pro,custom` | Plans with campaigns |
+| `CAMPAIGN_HOURS` | `8-20` | Sending hours, Cameroon time |
+| `CAMPAIGN_PRICE_XAF` | none | Price per marketing message, for the estimate shown before sending. Check Meta's price list |
+
+## Consent
+
+A campaign only goes to contacts marked **accepts offers**. Writing to the business is not consent.
+
+- **Yes** comes from an import (the manager must say how people agreed) or from staff in a conversation (with how the
+  customer said it).
+- **No** comes from the customer writing just `STOP`, `ARRÊTER`, `DÉSABONNER` or similar, tapping **Stop offres / Stop
+  offers** under an offer, stopping offers inside WhatsApp, or from staff. The customer gets a short confirmation in both
+  languages. The AI is not called and the bot still answers their other messages.
+- An import never brings back someone who refused. `START` from that customer does.
+- Every change is kept in `wa_consent_events` with its source, date and person. The app can add to it, not change it.
+
+## Sending
+
+1. The list of people is fixed when the campaign is saved. Consent is checked again just before each message.
+2. The app sends in small batches, sharing time between clients, within `CAMPAIGN_HOURS` and Meta's limit on how many
+   different people the business may write to in 24 hours (read from Meta at launch; 250 if it cannot be read). The rest
+   waits for the next day.
+3. Nobody gets the same campaign twice. If the connection drops during a send, the message is **not confirmed** and is not
+   sent again.
+4. Temporary refusals are tried again, up to 5 times. A number that cannot receive is a failure for that person only.
+5. Problems that concern everyone **pause** the campaign: card refused (131042), template paused or refused (1320xx),
+   account limited by WhatsApp (131048, 131031, 368, 131064), access lost (190). After **Resume**, people refused for one of
+   these reasons get the message.
+
+Campaign messages appear in each customer's conversation, but do not move it to the top of the inbox until the customer
+answers. When they do, the bot knows which offer they are answering. Campaigns do not use the AI quota; the replies do.
+
+## Templates
+
+Managers write a template on the page and send it to WhatsApp for approval, or use one made in WhatsApp Manager. Offers
+always get a stop button. Fields (`{{1}}`) are filled with the customer's name, a column of the imported file, or a fixed
+text. Not supported yet: picture headers, links with variables, special buttons; those templates are listed but cannot be used.
+
+## Contacts file
+
+CSV with `;`, `,` or tabs, at most 5,000 rows and about 1.5 MB. A phone column is required; a 9-digit Cameroon number gets
+`237`, other numbers need their country code. Up to 10 extra columns are kept for use in messages.
+
+## Keeping clients apart
+
+Same rules as the inbox (`docs/inbox.md`): client from the session, forced row-level security, composite keys.
+`claim_campaign_recipients()` is the only cross-client part. It returns ids only, and each message is then prepared under
+its own client's context. `tests/integration/campaigns.pg.test.js` checks this with two clients.
+
+## Not in this phase
+
+Drip sequences, picture templates, and starting flows from a reply (phase 4).
