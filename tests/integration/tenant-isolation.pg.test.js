@@ -14,7 +14,7 @@ const ADMIN_URL = process.env.DLQ_TEST_ADMIN_URL;
 const skip = !ADMIN_URL && 'set DLQ_TEST_ADMIN_URL to run';
 
 // The only roles that may see across clients. Adding one is a security decision: update docs/security-rules.md too.
-const BYPASS_ROLES = ['wa_admin', 'wa_billing_owner', 'wa_dlq_owner', 'wa_maintenance'];
+const BYPASS_ROLES = ['wa_admin', 'wa_billing_owner', 'wa_dlq_owner', 'wa_maintenance', 'wa_portal_owner'];
 // Holds tenant_id but has no RLS: the app roles have no rights on it and go through resolve_wa_tenant().
 const NO_RLS_TABLES = ['wa_phone_numbers'];
 const APP_LOGINS = ['wa_bot_runtime', 'wa_ingress_router', 'wa_billing_app', 'wa_dlq_app'];

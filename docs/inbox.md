@@ -1,0 +1,92 @@
+# Staff inbox
+
+`https://<your domain>/inbox` is where a client's staff read their WhatsApp conversations, take over from the bot,
+reply, and hand back. It is one page for phone and computer, in French and English. Needs `db/12_staff_inbox.sql`.
+
+## Give a client access
+
+1. Open `/portal`, enter the client's tenant UUID and the admin token, then the owner's name and email.
+2. **Create access link** shows a link. Send it to the owner only: it works once and expires after 3 days.
+3. The owner chooses a language and a password, and is in. They add their own staff under **Team**, the same way.
+
+Check the email address before you create the login: whoever controls that mailbox can reset the password.
+
+| Role | Conversations | Team |
+|---|---|---|
+| Owner | All of this client's | Everyone except themselves |
+| Manager | All of this client's | Agents only |
+| Agent | All of this client's | None |
+
+Switching a login off signs that person out at once.
+
+## How a conversation moves
+
+- **Bot answering:** the normal state.
+- **Needs you:** the bot asked for a person (`[HANDOFF]`), or the customer wrote again during a takeover. The page shows
+  a count in its title, plays a short sound and, on computers, shows a browser notification. The page must be open.
+- **Staff:** someone pressed **Take over** or simply replied. The bot stays silent until **Hand back to bot**, and then
+  answers the customer's *next* message. If the bot was already writing, its reply is dropped and the quota refunded.
+
+WhatsApp allows free text for 24 hours after the customer's last message. After that the reply box is locked.
+
+Photos, documents, locations and similar appear as a label ("Photo", with the caption). The bot does not answer them,
+and the files cannot be opened in the inbox yet. A message marked **Not confirmed** may or may not have reached the
+customer: the connection to Meta dropped. It is never sent again automatically. If Meta refuses a message because the
+client's card failed (code 131042), the inbox says so.
+
+Staff replies do not use the AI quota. Meta counts them as service messages like the bot's replies.
+
+## Forgot password
+
+With SMTP set up, the sign-in page offers **Forgot password?**. A 6-digit code goes to the registered email: valid
+15 minutes, one use, 5 tries, at most 3 codes an hour and 6 a day. It only works in the browser that asked for it. A
+reset signs out every device and sends a "your password was changed" email. The page answers the same way whether or not
+an email has a login.
+
+| Variable | Value |
+|---|---|
+| `SMTP_HOST` | Outgoing mail server of your email host |
+| `SMTP_PORT` | `465` (default) or `587`. Both are encrypted; an unencrypted connection is refused |
+| `SMTP_USER`, `SMTP_PASSWORD` | The mailbox, e.g. `noreply@tabitech.org`, and its password |
+| `MAIL_FROM` | e.g. `WA Desk AI <noreply@tabitech.org>` |
+
+Set SPF and DKIM for the domain at your email host, or codes may land in spam. Without SMTP the sign-in page tells
+people to ask the account owner for a new link (**Team > New link**); you can do the same for an owner from `/portal`.
+
+The admin token used on `/portal` and `/onboarding` is a server setting, not an account, so it has no "forgot password":
+change `ADMIN_API_TOKEN` in the environment file and restart.
+
+## Keeping clients apart
+
+- The client is taken from the session, never from the address or the request body.
+- Every query runs in a transaction with that client's `app.current_tenant_id`, under forced row-level security, and also
+  filters on `tenant_id`. Links between tables are composite `(id, tenant_id)` keys.
+- The app's database role cannot read password hashes, sessions or reset codes. It uses narrow functions owned by
+  `wa_portal_owner`, which cannot log in.
+- `tests/integration/inbox.pg.test.js` checks, with two clients on a real database, that neither can list, open, answer or
+  manage anything of the other.
+
+Sessions are `HttpOnly`, `Secure`, `SameSite=Strict` cookies holding a random token; the database stores only its hash.
+They end after 7 idle days or 30 days. Passwords are hashed with scrypt.
+
+## API (`/api/inbox`, session cookie; every non-GET needs the header `X-WA-Inbox: 1`)
+
+| Method and path | Purpose |
+|---|---|
+| `GET /options` | Is password reset on; language last used on this device |
+| `POST /login`, `/logout`, `/set-password`, `/forgot-password`, `/reset-password` | Sign-in |
+| `GET /me`, `POST /me/language` | The signed-in person |
+| `GET /conversations?filter=all\|needs_person\|unread&q=&before=` | List, 30 at a time |
+| `GET /conversations/:id?before=` | One conversation, 50 messages at a time |
+| `POST /conversations/:id/messages` | `{ text, client_ref }`; the same `client_ref` (UUID) is sent once |
+| `POST /conversations/:id/takeover`, `/handback`, `/read` | State |
+| `GET /staff`, `POST /staff`, `PATCH /staff/:id`, `POST /staff/:id/invite` | Team (owner, manager) |
+
+Admin: `POST /api/admin/tenants/:tenantId/portal-users` with `{ email, display_name }` and the admin bearer token.
+
+The page asks for updates every 4 seconds (15 in the background). `LISTEN/NOTIFY` is not used because it does not work
+through PgBouncer in transaction mode.
+
+## Not in this phase
+
+Assignment, notes, labels, quick replies, opening and sending files, and closing a conversation come in phase 2.

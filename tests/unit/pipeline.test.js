@@ -59,9 +59,10 @@ function setup({ seen = false, paused = false, transcriber = 'ok', mediaStatus =
 const sent = (f, host) => f.calls.filter((c) => c.url.includes(host));
 const deadStages = (q) => q('INSERT INTO wa_dead_letters').map((e) => e.params[3]);
 
-test('parseWebhookPayload extracts audio and text, ignores other types', () => {
+test('parseWebhookPayload extracts audio and text, keeps other types for staff only', () => {
   const { messages } = parseWebhookPayload(audioPayload());
-  assert.deepEqual(messages.map((m) => m.kind), ['audio', 'text']);
+  assert.deepEqual(messages.map((m) => m.kind), ['audio', 'text', 'other']);
+  assert.equal(messages[2].textBody, '[photo]');
   assert.deepEqual(messages[0].media, { id: 'media1', mimeType: 'audio/ogg; codecs=opus', voice: true });
   assert.equal(parseWebhookPayload(audioPayload('audio')).messages[0].wamid, 'wamid.A1');
 });
@@ -160,4 +161,49 @@ test('toClaudeMessages drops failed voice notes and their fallback replies', () 
   assert.deepEqual(out, [
     { role: 'user', content: 'hello' }, { role: 'assistant', content: 'hi!' }, { role: 'user', content: 'price?' }
   ]);
+});
+
+const inbound = (msg, contact = {}) => parseWebhookPayload({ entry: [{ changes: [{ value: {
+  metadata: { phone_number_id: 'pn1' }, contacts: [{ profile: { name: 'Ama' }, ...contact }], messages: [{ id: 'wamid.X', from: '237600000000', ...msg }]
+} }] }] }).messages;
+
+test('parseWebhookPayload: labels for media, tapped buttons as text, reactions ignored', () => {
+  assert.equal(inbound({ type: 'image', image: { id: 'i', caption: 'mon reçu' } })[0].textBody, '[photo] mon reçu');
+  assert.equal(inbound({ type: 'document', document: { id: 'd', filename: 'facture.pdf' } })[0].textBody, '[document] facture.pdf');
+  assert.equal(inbound({ type: 'location', location: { latitude: 4.05, longitude: 9.7, name: 'Akwa' } })[0].textBody, '[location] Akwa 4.05, 9.7');
+  assert.equal(inbound({ type: 'something_new' })[0].textBody, '[unsupported message]');
+  assert.equal(inbound({ type: 'constructor' })[0].textBody, '[unsupported message]');
+  const [tap] = inbound({ type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: '1', title: 'Oui' } } });
+  assert.deepEqual([tap.kind, tap.messageType, tap.textBody], ['text', 'button', 'Oui']);
+  assert.deepEqual(inbound({ type: 'reaction', reaction: { emoji: '👍' } }), []);
+});
+
+test('photo: stored for staff, bot stays silent', async () => {
+  const { pipeline, fetchImpl, q } = setup();
+  await pipeline.processEvent(inbound({ type: 'image', image: { id: 'i' } })[0]);
+  assert.equal(q('WITH upserted_contact')[0].params[6], 'image');
+  assert.equal(fetchImpl.calls.length, 0);
+});
+
+test('customer without a phone number: answered through the Meta user id', async () => {
+  const { pipeline, fetchImpl, q } = setup();
+  const [evt] = inbound({ from: undefined, from_user_id: 'CM.123abc', type: 'text', text: { body: 'hi' } });
+  await pipeline.processEvent(evt);
+  assert.match(q('WITH upserted_contact')[0].sql, /ON CONFLICT \(tenant_id, wa_user_id\)/);
+  const body = JSON.parse(sent(fetchImpl, '/pn1/messages')[0].init.body);
+  assert.equal(body.recipient, 'CM.123abc');
+  assert.equal('to' in body, false);
+});
+
+test('staff take over while Claude is writing: the bot reply is dropped and the quota refunded', async () => {
+  const pool = fakePool((sql) => {
+    if (sql.includes('consume_tenant_ai_quota')) return [{ allowed: true }];
+    if (sql.includes('AS paused')) return [{ paused: true }];
+    return [];
+  });
+  const fetchImpl = fakeFetch([['https://api.anthropic.com/', () => json({ content: [{ type: 'text', text: 'Bonjour' }] })]]);
+  const pipeline = createPipeline({ runtimePool: pool, fetchImpl, config: { whatsappToken: 'tok', anthropicApiKey: 'ak', anthropicModel: 'm' } });
+  const result = await pipeline.deliverReply({ tenant_id: 't1' }, { phoneNumberId: 'pn1', waId: '2376', wamid: 'w' }, 'c1', [{ role: 'user', content: 'hi' }]);
+  assert.equal(result, 'bot_paused');
+  assert.ok(pool.log.some((e) => e.sql.includes('refund_tenant_ai_quota')));
 });

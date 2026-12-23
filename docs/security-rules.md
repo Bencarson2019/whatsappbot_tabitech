@@ -13,10 +13,10 @@ filter. Clients never get a database login.
 | Every table with client data has row-level security, forced, tied to the current client | `tenant-isolation.pg.test.js` (reads the database, so new tables are covered) |
 | The client is set for one transaction only and never carries over to the next request | same, and `security-rules.test.js` |
 | A message or failed message can only belong to a contact of the same client | same (composite foreign keys) |
-| Only `wa_admin`, `wa_billing_owner`, `wa_dlq_owner` and `wa_maintenance` can work across clients; no app login can become one of the last three | same |
+| Only `wa_admin`, `wa_billing_owner`, `wa_dlq_owner`, `wa_maintenance` and `wa_portal_owner` can work across clients; no app login can become one of the last four. `wa_portal_owner` cannot log in: it owns the functions that find a staff login before the client is known (`db/12`) | same |
 | Claude receives only the client's own instructions and that client's conversation, even when one customer writes to two clients | same |
 | The portal returns one client's data and cannot change another's | same |
-| Anything clients log in to takes the client from the login, never from the request | review; today's portal is for Tabitech staff only |
+| Anything clients log in to takes the client from the login, never from the request | `inbox.pg.test.js` for the staff inbox; `/portal` is for Tabitech staff only |
 
 `wa_admin` is used only by the onboarding and WhatsApp token screens. `ADMIN_API_TOKEN` opens every client's portal, so
 never give it to a client.
@@ -28,6 +28,7 @@ never give it to a client.
 | WhatsApp webhooks are verified (HMAC over the raw body) before anything else happens | `security-rules.test.js`, `scripts/ci-smoke.sh` |
 | Billing webhooks are verified, and only the billing login can change a subscription | `tenant-isolation.pg.test.js`, unit tests |
 | 10 wrong admin tokens from one address lock it out for 15 minutes; fail2ban then blocks it for 24 hours | `security.test.js`, `scripts/ci-smoke.sh`, `ops/fail2ban/` |
+| 10 wrong passwords for one inbox login lock that login for 15 minutes. The address is not banned, because a client's staff often share one | `inbox.pg.test.js` |
 | Elevated database functions pin `search_path` and are closed to PUBLIC | `tenant-isolation.pg.test.js` |
 | The server accepts SSH keys only and exposes ports 22, 80 and 443 only | DEPLOY.md steps 2 and 15 |
 

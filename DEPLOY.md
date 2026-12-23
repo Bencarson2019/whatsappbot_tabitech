@@ -271,6 +271,8 @@ $PSQL -f db/09_tenant_whatsapp_tokens.sql
 $PSQL -f db/10_dead_letter_retry.sql
 # 11. 14-day free trial. Must come after 03 and 07: run it again if you ever re-run either of them
 $PSQL -f db/11_free_trial_end.sql
+# 12. Staff inbox: client logins, sessions, delivery status
+$PSQL -f db/12_staff_inbox.sql
 ```
 
 Create the retry worker's login (`db/10` creates the `wa_dlq_worker` group role it belongs to):
@@ -282,13 +284,16 @@ CREATE ROLE wa_dlq_app LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE IN 
 GRANT CONNECT ON DATABASE whatsappbot TO wa_dlq_app;
 ```
 
-Add its owner role to the reject block at the top of `pg_hba.conf` (step 4), then run
+Add its owner role, and the inbox's `wa_portal_owner`, to the reject block at the top of `pg_hba.conf` (step 4), then run
 `sudo systemctl reload postgresql@16-main`:
 
 ```
 local   all   wa_dlq_owner                   reject
 host    all   wa_dlq_owner     0.0.0.0/0     reject
 host    all   wa_dlq_owner     ::/0          reject
+local   all   wa_portal_owner                reject
+host    all   wa_portal_owner  0.0.0.0/0     reject
+host    all   wa_portal_owner  ::/0          reject
 ```
 
 Grants the migrations don't cover (base tables and the admin role):
@@ -467,6 +472,13 @@ BILLING_PLAN_MAP={"<stripe_price_id_starter>":"starter","<stripe_price_id_growth
 
 # Voice notes, optional (docs/voice-notes.md)
 # ELEVENLABS_API_KEY=<ELEVENLABS_API_KEY>
+
+# "Forgot password" codes for the staff inbox (docs/inbox.md). Any SMTP mailbox works; without these it is off.
+# SMTP_HOST=<SMTP_HOST>
+# SMTP_PORT=465
+# SMTP_USER=noreply@tabitech.org
+# SMTP_PASSWORD=<SMTP_PASSWORD>
+# MAIL_FROM=WA Desk AI <noreply@tabitech.org>
 
 # Admin API (onboarding + internal portal)
 ADMIN_API_TOKEN=<ADMIN_API_TOKEN>
@@ -779,7 +791,7 @@ Never point the smoke test at a real tenant's number: it creates a contact and m
 
 ## 15. Go-live checklist
 
-- [ ] All files `db/00` to `db/11` run and gap 2 in section 0 handled; base schema and pg_cron job verified (`cron.job_run_details` shows a successful run)
+- [ ] All files `db/00` to `db/12` run and gap 2 in section 0 handled; base schema and pg_cron job verified (`cron.job_run_details` shows a successful run)
 - [ ] `ssh root@` refused, password SSH refused, `ufw status` shows only 22/80/443
 - [ ] `psql` from outside the VPS to 5432/6432 times out
 - [ ] RLS query in step 5 shows `t / t` for all five tables; runtime and ingress roles have `rolbypassrls = f`
@@ -791,6 +803,7 @@ Never point the smoke test at a real tenant's number: it creates a contact and m
 - [ ] For each client: own token stored, and an active payment method on the client's WABA
 - [ ] Stripe/Paystack test events return 200 and appear in `billing_events` with status `applied`
 - [ ] `billing_paused_notice` and `billing_renewal_reminder` templates approved in French and English
+- [ ] Inbox: first owner login created from `/portal`, a reset code received by email, a takeover tested with a real phone
 - [ ] `fail2ban-client status whatsappbot` works, and you have read [docs/breach-response.md](docs/breach-response.md)
 - [ ] Nightly dump present, off-site copy present, one restore tested
 - [ ] Smoke test passed on the staging tenant, staging tenant deleted

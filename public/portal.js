@@ -23,3 +23,23 @@ document.getElementById('load').addEventListener('click', async () => {
     tok.value = '';
   }
 });
+
+// First inbox login of a client, or a fresh link when the owner lost theirs. The link works once, for 3 days.
+document.getElementById('invite').addEventListener('click', async () => {
+  statusEl.textContent = 'Creating...';
+  out.textContent = '';
+  try {
+    const res = await fetch(`/api/admin/tenants/${encodeURIComponent(tid.value.trim())}/portal-users`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tok.value}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ display_name: document.getElementById('owner-name').value, email: document.getElementById('owner-email').value })
+    });
+    const body = await res.json().catch(() => ({}));
+    statusEl.textContent = res.ok ? 'Send this link to the owner only. It works once and expires in 3 days.' : `Failed (HTTP ${res.status}): ${body.error ?? ''}`;
+    if (res.ok) out.textContent = location.origin + body.invite_path;
+  } catch (err) {
+    statusEl.textContent = `Request failed: ${err.message}`;
+  } finally {
+    tok.value = '';
+  }
+});
