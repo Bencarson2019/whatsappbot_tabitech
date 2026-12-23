@@ -21,12 +21,14 @@ Multi-tenant WhatsApp Cloud API + Claude + PostgreSQL (RLS) service.
   14. `15_team_tools.sql` inbox labels, notes, quick replies and stored files (FORCE RLS)
   15. `16_campaigns.sql` marketing consent and its proof, templates, campaigns and recipients (FORCE RLS), `claim_campaign_recipients()`
   16. `17_connect_whatsapp.sql` `connect_current_tenant_whatsapp()`: a client's owner links their own number
+  17. `18_automation.sql` documents and their search, chat menus, follow-ups, sharing chats, event outbox (FORCE RLS)
 - `ingress/` Express service (`server.js` routes, `pipeline.js` message processing, `billing-webhook.js` + `billing-prepaid.js` (Flutterwave/Tranzak), `billing-checkout.js` ("Pay now" links), `billing-notices.js` (WhatsApp reminders), `onboarding.js`, `portal.js`; `lib/media.js` WhatsApp media download, `lib/transcriber.js` speech-to-text)
 - `public/` static pages (external scripts only, for `script-src 'self'`)
 - `public/index.html`, `public/demo.html`, `public/help.html` public home page, demo, and frequent questions with prices and contact, French and English; the use cases and their sample conversations are in `public/use-cases.js` (played in the page: nothing is sent to WhatsApp or Claude)
 - `tests/smoke-test.sh` webhook smoke test; `tests/unit/` offline unit tests (`npm test`, mocked network and database)
 - `docs/inbox.md` staff inbox (`/inbox`): logins, roles, takeover, assignment, labels, notes, files, password reset by email code
 - `docs/campaigns.md` WhatsApp campaigns (`/campaigns`): consent, contact import, templates, sending rules
+- `docs/automation.md` automation (`/automation`): documents for the AI, ready-made chat menus by business type, follow-ups, sharing chats, Pabbly Connect events
 - `docs/security-rules.md`, `docs/breach-response.md`, `docs/ci-cd.md` security rules and what enforces them, what to do in a breach, automatic checks and deployment
 - `docs/voice-notes.md` voice-note transcription: flow, provider choice, cost
 - `docs/manual-payments.md` recording cash and bank payments
@@ -48,6 +50,8 @@ Optional: `WHATSAPP_VERIFY_TOKEN` (GET handshake), `ANTHROPIC_MODEL`, `ANTHROPIC
 Staff inbox (see `docs/inbox.md`): `SMTP_HOST`, `SMTP_PORT` (default 465), `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` turn on "Forgot password" codes by email. The inbox works without them.
 
 Campaigns (see `docs/campaigns.md`): `CAMPAIGN_PLANS` (default `growth,pro,custom`), `CAMPAIGN_HOURS` (default `8-20`, Cameroon time), `CAMPAIGN_PRICE_XAF` (Meta's price per marketing message, for the estimate on screen; none by default).
+
+Automation (see `docs/automation.md`): `EVENT_HOSTS` (default `pabbly.com`), the only hosts events may be sent to.
 
 Connect WhatsApp (see `docs/connect-whatsapp.md`): `META_APP_ID` and `META_SIGNUP_CONFIG_ID` turn on `/connect`, with `WA_TOKEN_KEYS`.
 

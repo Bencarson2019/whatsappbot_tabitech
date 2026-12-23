@@ -1,5 +1,6 @@
 import express from 'express';
 import { createRateLimiter, requireBearer } from './lib/security.js';
+import { BUSINESS_TYPES, flowSet, insertFlow } from './lib/flow-sets.js';
 
 const PLAN_QUOTAS = { starter: 1000, growth: 3500, pro: 12000 };
 const ONBOARD_STATUSES = ['trialing', 'active'];
@@ -27,6 +28,7 @@ export function registerOnboardingRoute(app, adminPool, { limiter = createRateLi
         ? null : String(body.billing_contact_wa_id).replace(/[\s+()-]/g, '');
       const billingEmail = body.billing_email == null || body.billing_email === '' ? null : str(body.billing_email, 254);
       const billingLanguage = body.billing_language ?? 'fr';
+      const businessType = body.business_type || null; // ready-made chat menus, added switched off
 
       if (phoneNumberId && displayPhone && phoneNumberId.replace(/\D/g, '') === displayPhone.replace(/\D/g, '')) {
         return res.status(400).json({ error: 'phone_number_id must be the ID Meta shows under API Setup, not the phone number' });
@@ -37,7 +39,7 @@ export function registerOnboardingRoute(app, adminPool, { limiter = createRateLi
           !Object.hasOwn(PLAN_QUOTAS, planCode) || !ONBOARD_STATUSES.includes(status) ||
           (billingWaId !== null && !/^[1-9][0-9]{7,14}$/.test(billingWaId)) ||
           (body.billing_email != null && body.billing_email !== '' && (!billingEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(billingEmail))) ||
-          !['fr', 'en'].includes(billingLanguage)) {
+          !['fr', 'en'].includes(billingLanguage) || (businessType && !BUSINESS_TYPES.includes(businessType))) {
         return res.status(400).json({ error: 'Invalid input' });
       }
 
@@ -60,6 +62,7 @@ export function registerOnboardingRoute(app, adminPool, { limiter = createRateLi
            VALUES ($1::uuid,$2,$3,TRUE) RETURNING id, tenant_id, phone_number_id, display_phone_number, is_active`,
           [tenant.id, phoneNumberId, displayPhone]
         )).rows[0];
+        if (businessType) for (const flow of flowSet(businessType)) await insertFlow(client, tenant.id, flow, false);
         await client.query('COMMIT');
 
         if (!phone) {

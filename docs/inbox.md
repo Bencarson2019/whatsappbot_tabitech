@@ -115,3 +115,8 @@ through PgBouncer in transaction mode.
 
 Offers to many customers are on their own page, `/campaigns`, for owners and managers: see `docs/campaigns.md`. In a
 conversation, staff can record whether the customer accepts offers (under **Labels and notes**).
+
+## Automation
+
+Documents for the AI, chat menus, follow-ups and sharing new chats in turn are on `/automation`: see
+`docs/automation.md`. When sharing is on, everyone sees an **Available / Away** switch at the top of the inbox.

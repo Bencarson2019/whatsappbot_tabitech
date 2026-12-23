@@ -38,6 +38,18 @@ const AUDIENCE = `c.tenant_id = $1::uuid AND c.marketing_status = 'opted_in' AND
   AND NOT EXISTS (
     SELECT 1 FROM wa_contact_labels l WHERE l.contact_id = c.id AND l.tenant_id = c.tenant_id AND l.label_id = ANY ($3::uuid[]))`;
 
+/** Whether this client may send campaigns and templates, and why not. Runs on a client already in tenant context. */
+export async function readAccount(client, tenantId, plans) {
+  const row = (await client.query(
+    `SELECT t.plan_code, t.subscription_status, w.waba_id FROM tenants t
+     LEFT JOIN tenant_wa_credentials w ON w.tenant_id = t.id WHERE t.id = $1::uuid`, [tenantId]
+  )).rows[0];
+  const numbers = (await client.query('SELECT * FROM current_tenant_phone_numbers()')).rows;
+  const blocked = !plans.includes(row?.plan_code) ? 'plan' : !['trialing', 'active'].includes(row.subscription_status) ? 'unpaid'
+    : !row.waba_id || !numbers.length ? 'no_account' : null;
+  return { wabaId: row?.waba_id, numbers, blocked };
+}
+
 /**
  * Contacts, consent, templates and campaigns, for owners and managers (public/campaigns.html). Called by
  * registerInboxRoutes with its own helpers, so sign-in, roles and the tenant context are the same as in the inbox.
@@ -72,17 +84,7 @@ export function registerCampaignRoutes(router, { staff, managers, idParam, handl
     }
   });
 
-  /** What this client may do, and why not. */
-  async function account(client, tenantId) {
-    const row = (await client.query(
-      `SELECT t.plan_code, t.subscription_status, w.waba_id FROM tenants t
-       LEFT JOIN tenant_wa_credentials w ON w.tenant_id = t.id WHERE t.id = $1::uuid`, [tenantId]
-    )).rows[0];
-    const numbers = (await client.query('SELECT * FROM current_tenant_phone_numbers()')).rows;
-    const blocked = !row?.waba_id || !numbers.length ? 'no_account' : !plans.includes(row.plan_code) ? 'plan'
-      : !['trialing', 'active'].includes(row.subscription_status) ? 'unpaid' : null;
-    return { wabaId: row?.waba_id, numbers, blocked };
-  }
+  const account = (client, tenantId) => readAccount(client, tenantId, plans);
   // For everything that touches Meta: the client must have its own account, a plan with campaigns, and be paid up.
   const ready = [...managers, (req, res, next) => handle(async () => {
     req.account = await inTenant(req, (client) => account(client, req.staff.tenant_id));

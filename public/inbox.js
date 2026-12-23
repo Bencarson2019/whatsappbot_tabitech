@@ -21,7 +21,7 @@ const T = {
     write: 'Écrire au client…', replyPauses: 'Si vous répondez, le bot se met en pause pour ce client.', handBackNote: 'Une fois la main rendue, le bot répondra au prochain message du client.',
     until: (t) => `Vous pouvez répondre jusqu'au ${t}.`, windowClosed: "WhatsApp n'autorise plus de réponse : le dernier message du client date de plus de 24 heures. Vous pourrez répondre dès qu'il écrira à nouveau.",
     noNumber: 'Vous pourrez répondre après le prochain message de ce client.', older: 'Messages plus anciens',
-    campaigns: 'Campagnes', campaign: 'Campagne', save: 'Enregistrer', consent: { opted_in: 'Accepte vos offres.', opted_out: 'Refuse vos offres.', unknown: 'Offres : jamais demandé.' },
+    automation: 'Automatisation', available: '● Disponible', away: '○ Absent', availableHelp: 'Quand vous êtes disponible, des clients peuvent vous être confiés automatiquement.', campaigns: 'Campagnes', campaign: 'Campagne', save: 'Enregistrer', consent: { opted_in: 'Accepte vos offres.', opted_out: 'Refuse vos offres.', unknown: 'Offres : jamais demandé.' },
     consentYes: 'Le client accepte', consentNo: 'Le client refuse', consentHow: "Comment l'a-t-il dit ? Ex. : au téléphone",
     bot: 'Bot', you: 'Équipe', tagStaff: 'Équipe', tagNeeds: 'À traiter', noName: 'Client sans nom', noPhone: 'Numéro masqué par WhatsApp',
     sending: 'Envoi…', sent: 'Envoyé', delivered: 'Reçu', read: 'Lu', failed: "Échec de l'envoi", unknown: "Envoi non confirmé. Vérifiez avant d'envoyer à nouveau.",
@@ -57,7 +57,7 @@ const T = {
     write: 'Write to the customer…', replyPauses: 'If you reply, the bot pauses for this customer.', handBackNote: "After you hand back, the bot answers the customer's next message.",
     until: (t) => `You can reply until ${t}.`, windowClosed: "WhatsApp no longer allows a reply: the customer's last message is over 24 hours old. You can reply as soon as they write again.",
     noNumber: "You can reply after this customer's next message.", older: 'Older messages',
-    campaigns: 'Campaigns', campaign: 'Campaign', save: 'Save', consent: { opted_in: 'Accepts your offers.', opted_out: 'Refuses your offers.', unknown: 'Offers: never asked.' },
+    automation: 'Automation', available: '● Available', away: '○ Away', availableHelp: 'While you are available, customers can be given to you automatically.', campaigns: 'Campaigns', campaign: 'Campaign', save: 'Save', consent: { opted_in: 'Accepts your offers.', opted_out: 'Refuses your offers.', unknown: 'Offers: never asked.' },
     consentYes: 'Customer accepts', consentNo: 'Customer refuses', consentHow: 'How did they say so? E.g. on the phone',
     bot: 'Bot', you: 'Staff', tagStaff: 'Staff', tagNeeds: 'Needs you', noName: 'Unnamed customer', noPhone: 'Number hidden by WhatsApp',
     sending: 'Sending…', sent: 'Sent', delivered: 'Delivered', read: 'Read', failed: 'Not sent', unknown: 'Not confirmed. Check before sending again.',
@@ -146,8 +146,24 @@ function applyLanguage() {
   $('attach').title = t.attach;
   $('attach').setAttribute('aria-label', t.attach);
   $('label-color').replaceChildren(...Object.entries(t.colors).map(([value, name]) => new Option(name, value)));
-  if (me) { mediaNodes.clear(); renderSetup(); renderList(); renderThread(); }
+  if (me) { renderAvailable(); mediaNodes.clear(); renderSetup(); renderList(); renderThread(); }
 }
+// Shown only when the business shares new chats among its staff.
+let available = null;
+async function loadAvailable() {
+  const r = await api('GET', '/me/available').catch(() => null);
+  available = r?.share_chats ? r.is_available : null;
+  renderAvailable();
+}
+function renderAvailable() {
+  $('available').hidden = available === null;
+  $('available').textContent = available ? t.available : t.away;
+  $('available').title = t.availableHelp;
+  $('available').setAttribute('aria-pressed', String(available === true));
+}
+$('available').addEventListener('click', async () => {
+  try { await api('POST', `/staff/${me.id}/available`, { on: !available }); available = !available; renderAvailable(); } catch (err) { onPollError(err); }
+});
 let langChosen = false; // picked by hand on the sign-in screen: then it wins over the one saved for this person
 function setLanguage(next) {
   lang = next;
@@ -203,11 +219,11 @@ async function start() {
   $('auth').hidden = true;
   $('app').hidden = false;
   $('business').textContent = me.business_name;
-  $('open-staff').hidden = $('open-campaigns').hidden = me.role === 'agent';
+  $('open-staff').hidden = $('open-campaigns').hidden = $('open-automation').hidden = me.role === 'agent';
   $('open-connect').hidden = me.role !== 'owner';
   $('needs-number').hidden = !me.needs_number;
   lastNeeds = null;
-  await loadSetup();
+  await Promise.all([loadSetup(), loadAvailable()]);
   renderThread();
   await poll();
 }
