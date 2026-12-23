@@ -16,6 +16,9 @@ pg_cron job from `db/07`.
 4. **Payment, during or after the trial.** The client becomes `active` and a full month starts at the payment.
    Unused trial days are not added.
 
+The trial covers the monthly plan only, not the one-time Meta/WhatsApp setup fee or Meta's own message fees, which the
+client pays to Meta directly.
+
 There is no grace period after a trial. The 3-day grace for paying clients only delays the notice, and they get a
 reminder 3 days before; a trial has no reminder, so its notice is sent straight away.
 
