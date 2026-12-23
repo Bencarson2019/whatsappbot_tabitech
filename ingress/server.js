@@ -196,7 +196,7 @@ if (BILLING_DATABASE_URL) {
   const billingPool = createPool('billing', BILLING_DATABASE_URL);
   const billing = registerBillingWebhook(app, billingPool);
   const checkout = registerCheckoutRoutes(app, billingPool, billing);
-  if (ADMIN_API_TOKEN) registerManualPaymentRoute(app, billingPool, { limiter: adminLimiter });
+  if (ADMIN_API_TOKEN) registerManualPaymentRoute(app, billingPool, { limiter: adminLimiter, monthPrices: billing.monthPrices });
   const { BILLING_NOTICE_PHONE_NUMBER_ID, BILLING_REMINDER_DAYS = '3', BILLING_PAST_DUE_COOLDOWN_HOURS = '72' } = process.env;
   // Notices go from our own number, so they always use the shared WHATSAPP_TOKEN, never a tenant's token.
   if (checkout && BILLING_NOTICE_PHONE_NUMBER_ID && WHATSAPP_TOKEN) {

@@ -8,8 +8,14 @@
 import crypto from 'node:crypto';
 import { requireBearer, UUID_RE, createRateLimiter } from './lib/security.js';
 import { buildPaymentReference } from './billing-prepaid.js';
+import { planPrices } from './lib/prices.js';
+
+export { planPrices };
 
 export const PAY_LINK_TTL_DAYS = 14;
+// Above this, some personal Mobile Money accounts refuse a single payment (operators set the limit by account level), so
+// the page says what else the client can do. Only a hint: the payment is still offered.
+const MOMO_HINT_ABOVE_XAF = 500_000;
 const PLAN_NAMES = { starter: 'Starter', growth: 'Growth', pro: 'Pro' };
 
 // ------------------------------------------------------------------ tokens
@@ -43,16 +49,6 @@ export function verifyPayToken(token, secret, now = Date.now()) {
   return UUID_RE.test(tenantId) ? { tenantId, plan: m[2], expiresAt } : null;
 }
 
-/** Reverse of BILLING_PLAN_MAP for one currency: plan -> amount. {"XAF:15000":"starter"} gives starter -> 15000. */
-export function planPrices(planMap, currency = 'XAF') {
-  const out = {};
-  for (const [key, plan] of Object.entries(planMap ?? {})) {
-    const m = /^([A-Z]{3}):(\d+(?:\.\d+)?)$/.exec(key);
-    if (m && m[1] === currency && !(plan in out)) out[plan] = Number(m[2]);
-  }
-  return out;
-}
-
 export const formatAmount = (amount, currency) =>
   `${String(Math.round(amount)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0')} ${currency}`;
 
@@ -68,7 +64,10 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 const T = {
   fr: {
-    title: 'Paiement', heading: 'Renouveler votre abonnement', plan: 'Formule', amount: 'Montant', period: '1 mois',
+    title: 'Paiement', heading: 'Renouveler votre abonnement', plan: 'Formule', amount: 'Montant', period: '1 mois', yearly: '12 mois', perYear: 'pour 12 mois', perMonth: 'pour 1 mois',
+    saving: (v) => `Vous économisez ${v} par rapport à 12 paiements mensuels.`,
+    monthlyQuota: 'Vos réponses IA sont renouvelées chaque mois.',
+    bigAmount: 'Certains comptes Mobile Money n’acceptent pas ce montant en une seule fois. Dans ce cas, payez par carte ou contactez-nous.',
     tranzak: 'Payer avec Mobile Money (MTN / Orange)', flutterwave: 'Payer par carte ou Mobile Money (Flutterwave)',
     expired: 'Ce lien de paiement a expiré ou est invalide. Demandez un nouveau lien.',
     unavailable: 'Le paiement est momentanément indisponible. Réessayez dans quelques minutes.',
@@ -76,7 +75,10 @@ const T = {
     noProvider: 'Aucun moyen de paiement n’est disponible pour ce compte. Contactez-nous.'
   },
   en: {
-    title: 'Payment', heading: 'Renew your subscription', plan: 'Plan', amount: 'Amount', period: '1 month',
+    title: 'Payment', heading: 'Renew your subscription', plan: 'Plan', amount: 'Amount', period: '1 month', yearly: '12 months', perYear: 'for 12 months', perMonth: 'for 1 month',
+    saving: (v) => `You save ${v} compared with 12 monthly payments.`,
+    monthlyQuota: 'Your AI replies are renewed every month.',
+    bigAmount: 'Some Mobile Money accounts cannot pay this amount at once. If yours cannot, pay by card or contact us.',
     tranzak: 'Pay with Mobile Money (MTN / Orange)', flutterwave: 'Pay by card or Mobile Money (Flutterwave)',
     expired: 'This payment link has expired or is invalid. Please ask for a new link.',
     unavailable: 'Payment is temporarily unavailable. Please try again in a few minutes.',
@@ -107,7 +109,7 @@ const send = (res, { status, html }) =>
 
 // ------------------------------------------------------------------ routes
 /**
- * @param billing  return value of registerBillingWebhook: { enabled, clients, planMap }
+ * @param billing  return value of registerBillingWebhook: { enabled, clients, planMap, yearlyPrices }
  * @param pool     billing pool (wa_billing_webhook member): get_billing_checkout()
  * Env: PAY_LINK_SECRET, PUBLIC_BASE_URL, BILLING_CURRENCY (default XAF)
  */
@@ -120,6 +122,7 @@ export function registerCheckoutRoutes(app, pool, billing, { env = process.env, 
   }
   const currency = (env.BILLING_CURRENCY || 'XAF').toUpperCase();
   const prices = planPrices(billing.planMap, currency);
+  const yearly = billing.yearlyPrices ?? {};
   const providers = ['tranzak', 'flutterwave'].filter((p) => billing.enabled.includes(p) && billing.clients[p]);
   const makeLink = createPayLinkFactory({ secret, baseUrl });
   const lim = limiter ?? createRateLimiter({ windowMs: 60_000, max: 60, name: 'pay' });
@@ -130,7 +133,7 @@ export function registerCheckoutRoutes(app, pool, billing, { env = process.env, 
     if (!claim || !Object.hasOwn(prices, claim.plan)) return null;
     const { rows } = await pool.query('SELECT * FROM get_billing_checkout($1::uuid)', [claim.tenantId]);
     if (!rows[0]) return null;
-    return { claim, tenant: rows[0], amount: prices[claim.plan] };
+    return { claim, tenant: rows[0], amount: prices[claim.plan], yearAmount: yearly[claim.plan] ?? null };
   }
 
   app.get('/pay/done', lim, (req, res) => {
@@ -150,14 +153,26 @@ export function registerCheckoutRoutes(app, pool, billing, { env = process.env, 
     const lang = ctx.tenant.billing_language === 'en' ? 'en' : 'fr';
     const t = T[lang];
     const usable = providers.filter((p) => p !== 'flutterwave' || ctx.tenant.billing_email);
-    const buttons = usable.length
-      ? usable.map((p) =>
-        `<form method="post" action="/pay/${esc(req.params.token)}/${p}"><button type="submit">${esc(t[p])}</button></form>`).join('')
-      : `<p>${esc(t.noProvider)}</p>`;
-    return send(res, page(lang,
-      `<h1>${esc(t.heading)}</h1><p class="biz">${esc(ctx.tenant.business_name)}</p>` +
-      `<dl><dt>${esc(t.plan)}</dt><dd>${esc(PLAN_NAMES[ctx.claim.plan] ?? ctx.claim.plan)} (${esc(t.period)})</dd>` +
-      `<dt>${esc(t.amount)}</dt><dd>${esc(formatAmount(ctx.amount, currency))}</dd></dl>${buttons}`));
+    const plan = PLAN_NAMES[ctx.claim.plan] ?? ctx.claim.plan;
+    const buttons = (query = '') => usable.map((p) =>
+      `<form method="post" action="/pay/${esc(req.params.token)}/${p}${query}"><button type="submit">${esc(t[p])}</button></form>`).join('');
+    const head = `<h1>${esc(t.heading)}</h1><p class="biz">${esc(ctx.tenant.business_name)}</p>`;
+    if (!usable.length || ctx.yearAmount == null) {
+      return send(res, page(lang, `${head}<dl><dt>${esc(t.plan)}</dt><dd>${esc(plan)} (${esc(t.period)})</dd>` +
+        `<dt>${esc(t.amount)}</dt><dd>${esc(formatAmount(ctx.amount, currency))}</dd></dl>` +
+        (usable.length ? buttons() : `<p>${esc(t.noProvider)}</p>`)));
+    }
+    const saved = ctx.amount * 12 - ctx.yearAmount;
+    const option = (title, amount, per, notes, query) =>
+      `<section class="option"><h2>${esc(title)}</h2><p class="price">${esc(formatAmount(amount, currency))} <span>${esc(per)}</span></p>` +
+      `${notes.map((n) => `<p class="note">${esc(n)}</p>`).join('')}${buttons(query)}</section>`;
+    return send(res, page(lang, `${head}<dl><dt>${esc(t.plan)}</dt><dd>${esc(plan)}</dd></dl>` +
+      option(t.period, ctx.amount, t.perMonth, [], '') +
+      option(t.yearly, ctx.yearAmount, t.perYear, [
+        ...(saved > 0 ? [t.saving(formatAmount(saved, currency))] : []),
+        t.monthlyQuota,
+        ...(currency === 'XAF' && ctx.yearAmount > MOMO_HINT_ABOVE_XAF ? [t.bigAmount] : [])
+      ], '?period=year')));
   });
 
   app.post('/pay/:token/:provider', lim, async (req, res) => {
@@ -175,23 +190,26 @@ export function registerCheckoutRoutes(app, pool, billing, { env = process.env, 
       return send(res, page(lang, `<p>${esc(T[lang].noProvider)}</p>`, 404));
     }
 
-    const ref = buildPaymentReference(ctx.tenant.tenant_id);
-    const description = `${PLAN_NAMES[ctx.claim.plan] ?? ctx.claim.plan} - 1 mois / 1 month - ${ctx.tenant.business_name}`.slice(0, 255);
+    const year = req.query.period === 'year';
+    if (year && ctx.yearAmount == null) return send(res, bothPages('expired', 404)); // yearly prices were withdrawn meanwhile
+    const amount = year ? ctx.yearAmount : ctx.amount;
+    const ref = buildPaymentReference(ctx.tenant.tenant_id, { plan: ctx.claim.plan, months: year ? 12 : 1 });
+    const description = `${PLAN_NAMES[ctx.claim.plan] ?? ctx.claim.plan} - ${year ? '12 mois / 12 months' : '1 mois / 1 month'} - ${ctx.tenant.business_name}`.slice(0, 255);
     try {
       let url;
       if (provider === 'tranzak') {
         ({ paymentAuthUrl: url } = await billing.clients.tranzak.createPaymentRequest({
-          amount: ctx.amount, currencyCode: currency, description, mchTransactionRef: ref, returnUrl: `${returnUrl}?lang=${lang}`
+          amount, currencyCode: currency, description, mchTransactionRef: ref, returnUrl: `${returnUrl}?lang=${lang}`
         }));
       } else {
         url = await billing.clients.flutterwave.createPayment({
-          txRef: ref, amount: ctx.amount, currency, redirectUrl: `${returnUrl}?lang=${lang}`,
+          txRef: ref, amount, currency, redirectUrl: `${returnUrl}?lang=${lang}`,
           email: ctx.tenant.billing_email, phone: ctx.tenant.billing_contact_wa_id, name: ctx.tenant.business_name,
           title: description.slice(0, 100)
         });
       }
       if (!/^https:\/\//i.test(url)) throw new Error('provider returned a non-https checkout URL');
-      console.info(JSON.stringify({ audit: 'checkout_started', provider, tenant_id: ctx.tenant.tenant_id, plan: ctx.claim.plan, ref }));
+      console.info(JSON.stringify({ audit: 'checkout_started', provider, tenant_id: ctx.tenant.tenant_id, plan: ctx.claim.plan, months: year ? 12 : 1, ref }));
       return res.redirect(303, url);
     } catch (err) {
       console.error('checkout creation failed', { provider, tenantId: ctx.tenant.tenant_id, error: err.message });
@@ -208,7 +226,7 @@ export function registerCheckoutRoutes(app, pool, billing, { env = process.env, 
       const plan = typeof req.query.plan === 'string' ? req.query.plan : rows[0].plan_code;
       if (!Object.hasOwn(prices, plan)) return res.status(400).json({ error: `No ${currency} price for plan ${plan} in BILLING_PLAN_MAP` });
       const link = makeLink(rows[0].tenant_id, plan);
-      return res.json({ url: link.url, plan, amount: prices[plan], currency, expires_in_days: PAY_LINK_TTL_DAYS });
+      return res.json({ url: link.url, plan, amount: prices[plan], yearly_amount: yearly[plan] ?? null, currency, expires_in_days: PAY_LINK_TTL_DAYS });
     });
   }
 

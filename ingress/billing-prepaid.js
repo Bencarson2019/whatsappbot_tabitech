@@ -9,6 +9,7 @@
 
 import crypto from 'node:crypto';
 import { UUID_RE, safeEqual } from './lib/security.js';
+import { offerCode } from './lib/prices.js';
 
 export const PREPAID_PROVIDERS = ['flutterwave', 'tranzak'];
 
@@ -30,9 +31,10 @@ export class TransientError extends Error {}
 // decides the tenant or the quota.
 const REF_RE = /^wab-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-[A-Za-z0-9]{6,20}$/i;
 
-export function buildPaymentReference(tenantId) {
+/** offer = { plan, months } adds the choice made on the pay page; see matchOffer(). */
+export function buildPaymentReference(tenantId, offer) {
   if (!UUID_RE.test(String(tenantId))) throw new Error('tenantId must be a UUID');
-  const suffix = `${Date.now().toString(36)}${crypto.randomBytes(4).toString('hex')}`;
+  const suffix = `${Date.now().toString(36)}${crypto.randomBytes(4).toString('hex')}${offer ? offerCode(offer.plan, offer.months) : ''}`;
   return `wab-${String(tenantId).toLowerCase()}-${suffix}`;
 }
 
@@ -198,7 +200,7 @@ const toIso = (value) => {
 
 /**
  * Turns a verified webhook into the payment we act on, by re-reading it from the provider.
- * Returns { ignored: reason } or { eventId, eventType, eventTs, tenantId, priceRef }.
+ * Returns { ignored: reason } or { eventId, eventType, eventTs, tenantId, reference, priceRef }.
  * Throws TransientError when the provider API could not be reached.
  */
 export async function resolvePrepaidPayment(provider, payload, clients) {
@@ -219,6 +221,7 @@ export async function resolvePrepaidPayment(provider, payload, clients) {
       eventType,
       eventTs: toIso(tx.created_at),
       tenantId: tenantFromReference(tx.tx_ref),
+      reference: tx.tx_ref,
       priceRef: amountKey(tx.currency, tx.amount)
     };
   }
@@ -242,6 +245,7 @@ export async function resolvePrepaidPayment(provider, payload, clients) {
       eventType,
       eventTs: toIso(req.transactionTime ?? payload?.resource?.transactionTime ?? payload?.creationDateTime ?? req.createdAt),
       tenantId: tenantFromReference(req.mchTransactionRef),
+      reference: req.mchTransactionRef,
       priceRef: amountKey(req.currencyCode, req.amount)
     };
   }

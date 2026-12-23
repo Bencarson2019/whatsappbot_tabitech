@@ -282,6 +282,8 @@ $PSQL -f db/16_campaigns.sql
 $PSQL -f db/17_connect_whatsapp.sql
 # 18. Automation: documents, chat menus, follow-ups, sharing chats, Pabbly events
 $PSQL -f db/18_automation.sql
+# 20. Yearly plans. Required by the payment code, even without yearly prices. Run it again if you ever re-run db/14
+$PSQL -f db/20_yearly_plans.sql
 ```
 
 Create the retry worker's login (`db/10` creates the `wa_dlq_worker` group role it belongs to):
@@ -472,7 +474,9 @@ BILLING_PLAN_MAP={"<stripe_price_id_starter>":"starter","<stripe_price_id_growth
 
 # Flutterwave / Tranzak (docs/billing-mobile-money.md): add these, and use this BILLING_PLAN_MAP instead of the example
 # above (add your Stripe/Paystack ids to the same map if you use them)
-# BILLING_PLAN_MAP={"XAF:12500":"starter","XAF:35000":"growth","XAF:120000":"pro"}
+# BILLING_PLAN_MAP={"XAF:10000":"starter","XAF:25000":"growth","XAF:90000":"pro"}
+# Optional yearly plans: the amount for 12 months, per plan. Leave out to sell monthly only. Current prices:
+# BILLING_YEARLY_PRICES={"starter":110000,"growth":275000,"pro":990000}
 # FLUTTERWAVE_WEBHOOK_HASH=<FLUTTERWAVE_WEBHOOK_HASH>
 # FLUTTERWAVE_SECRET_KEY=<FLUTTERWAVE_SECRET_KEY>
 # TRANZAK_WEBHOOK_AUTH_KEY=<TRANZAK_WEBHOOK_AUTH_KEY>

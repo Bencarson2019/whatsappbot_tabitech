@@ -22,7 +22,8 @@ Multi-tenant WhatsApp Cloud API + Claude + PostgreSQL (RLS) service.
   15. `16_campaigns.sql` marketing consent and its proof, templates, campaigns and recipients (FORCE RLS), `claim_campaign_recipients()`
   16. `17_connect_whatsapp.sql` `connect_current_tenant_whatsapp()`: a client's owner links their own number
   17. `18_automation.sql` documents and their search, chat menus, follow-ups, sharing chats, event outbox (FORCE RLS)
-- `ingress/` Express service (`server.js` routes, `pipeline.js` message processing, `billing-webhook.js` + `billing-prepaid.js` (Flutterwave/Tranzak), `billing-checkout.js` ("Pay now" links), `billing-notices.js` (WhatsApp reminders), `onboarding.js`, `portal.js`; `lib/media.js` WhatsApp media download, `lib/transcriber.js` speech-to-text)
+  18. `20_yearly_plans.sql` `apply_prepaid_payment()`: monthly and yearly prepaid payments; run it again after any re-run of `14`
+- `ingress/` Express service (`server.js` routes, `pipeline.js` message processing, `billing-webhook.js` + `billing-prepaid.js` (Flutterwave/Tranzak), `billing-checkout.js` ("Pay now" links), `billing-notices.js` (WhatsApp reminders), `lib/prices.js` (monthly and yearly prices), `onboarding.js`, `portal.js`; `lib/media.js` WhatsApp media download, `lib/transcriber.js` speech-to-text)
 - `public/` static pages (external scripts only, for `script-src 'self'`)
 - `public/index.html`, `public/demo.html`, `public/help.html` public home page, demo, and frequent questions with prices and contact, French and English; the use cases and their sample conversations are in `public/use-cases.js` (played in the page: nothing is sent to WhatsApp or Claude)
 - `tests/smoke-test.sh` webhook smoke test; `tests/unit/` offline unit tests (`npm test`, mocked network and database)
