@@ -21,7 +21,7 @@ const T = {
     write: 'Écrire au client…', replyPauses: 'Si vous répondez, le bot se met en pause pour ce client.', handBackNote: 'Une fois la main rendue, le bot répondra au prochain message du client.',
     until: (t) => `Vous pouvez répondre jusqu'au ${t}.`, windowClosed: "WhatsApp n'autorise plus de réponse : le dernier message du client date de plus de 24 heures. Vous pourrez répondre dès qu'il écrira à nouveau.",
     noNumber: 'Vous pourrez répondre après le prochain message de ce client.', older: 'Messages plus anciens',
-    automation: 'Automatisation', available: '● Disponible', away: '○ Absent', availableHelp: 'Quand vous êtes disponible, des clients peuvent vous être confiés automatiquement.', campaigns: 'Campagnes', campaign: 'Campagne', save: 'Enregistrer', consent: { opted_in: 'Accepte vos offres.', opted_out: 'Refuse vos offres.', unknown: 'Offres : jamais demandé.' },
+    inbox: 'Messagerie', automation: 'Automatisation', available: '● Disponible', away: '○ Absent', availableHelp: 'Quand vous êtes disponible, des clients peuvent vous être confiés automatiquement.', campaigns: 'Campagnes', campaign: 'Campagne', save: 'Enregistrer', consent: { opted_in: 'Accepte vos offres.', opted_out: 'Refuse vos offres.', unknown: 'Offres : jamais demandé.' },
     consentYes: 'Le client accepte', consentNo: 'Le client refuse', consentHow: "Comment l'a-t-il dit ? Ex. : au téléphone",
     bot: 'Bot', you: 'Équipe', tagStaff: 'Équipe', tagNeeds: 'À traiter', noName: 'Client sans nom', noPhone: 'Numéro masqué par WhatsApp',
     sending: 'Envoi…', sent: 'Envoyé', delivered: 'Reçu', read: 'Lu', failed: "Échec de l'envoi", unknown: "Envoi non confirmé. Vérifiez avant d'envoyer à nouveau.",
@@ -57,7 +57,7 @@ const T = {
     write: 'Write to the customer…', replyPauses: 'If you reply, the bot pauses for this customer.', handBackNote: "After you hand back, the bot answers the customer's next message.",
     until: (t) => `You can reply until ${t}.`, windowClosed: "WhatsApp no longer allows a reply: the customer's last message is over 24 hours old. You can reply as soon as they write again.",
     noNumber: "You can reply after this customer's next message.", older: 'Older messages',
-    automation: 'Automation', available: '● Available', away: '○ Away', availableHelp: 'While you are available, customers can be given to you automatically.', campaigns: 'Campaigns', campaign: 'Campaign', save: 'Save', consent: { opted_in: 'Accepts your offers.', opted_out: 'Refuses your offers.', unknown: 'Offers: never asked.' },
+    inbox: 'Inbox', automation: 'Automation', available: '● Available', away: '○ Away', availableHelp: 'While you are available, customers can be given to you automatically.', campaigns: 'Campaigns', campaign: 'Campaign', save: 'Save', consent: { opted_in: 'Accepts your offers.', opted_out: 'Refuses your offers.', unknown: 'Offers: never asked.' },
     consentYes: 'Customer accepts', consentNo: 'Customer refuses', consentHow: 'How did they say so? E.g. on the phone',
     bot: 'Bot', you: 'Staff', tagStaff: 'Staff', tagNeeds: 'Needs you', noName: 'Unnamed customer', noPhone: 'Number hidden by WhatsApp',
     sending: 'Sending…', sent: 'Sent', delivered: 'Delivered', read: 'Read', failed: 'Not sent', unknown: 'Not confirmed. Check before sending again.',
@@ -284,6 +284,13 @@ function messageText(type, text) {
 
 const listPath = (before) => `/conversations?filter=${filter}&q=${encodeURIComponent(search)}${labelFilter ? `&label=${labelFilter}` : ''}${before ? `&before=${encodeURIComponent(before)}` : ''}`;
 
+/** First letter of the customer's name; "#" when only a number is known. */
+function avatar(name) {
+  const node = el('span', 'avatar', /\p{L}/u.exec(name ?? '')?.[0].toUpperCase() ?? '#');
+  node.setAttribute('aria-hidden', 'true');
+  return node;
+}
+
 function renderList() {
   const seen = new Set();
   const rows = [...firstPage, ...extraPages].filter((c) => !seen.has(c.id) && seen.add(c.id));
@@ -295,6 +302,7 @@ function renderList() {
     button.setAttribute('aria-current', String(c.id === openId));
     const from = c.last_sender === 'bot' ? `${t.bot} : ` : c.last_sender === 'staff' ? `${t.you} : ` : '';
     button.append(
+      avatar(c.profile_name),
       el('span', 'name', c.profile_name || (c.wa_id ? `+${c.wa_id}` : t.noName)),
       el('time', '', isToday(c.last_message_at) ? time(c.last_message_at) : fmt(c.last_message_at, { day: 'numeric', month: 'short' })),
       el('span', 'preview', from + (messageText(c.last_type, c.preview) ?? ''))
