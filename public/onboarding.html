@@ -10,14 +10,14 @@
   <form id="onboard-form" autocomplete="off">
     <input name="admin_token" type="password" required autocomplete="off" placeholder="Bearer token"/>
     <input name="business_name" required placeholder="Business name"/>
-    <input name="phone_number_id" required placeholder="phone_number_id"/>
-    <input name="display_phone_number" required placeholder="+237..."/>
+    <input name="phone_number_id" placeholder="phone_number_id (leave both number fields empty if the client connects on /connect)"/>
+    <input name="display_phone_number" placeholder="+237... (or empty)"/>
     <input name="billing_contact_wa_id" inputmode="tel" placeholder="Owner WhatsApp for billing notices, e.g. 2376XXXXXXXX (optional)"/>
     <input name="billing_email" type="email" placeholder="Billing email, needed for Flutterwave (optional)"/>
     <select name="billing_language"><option value="fr" selected>Billing notices in French</option><option value="en">Billing notices in English</option></select>
     <select name="plan_code" required><option value="" selected disabled>Plan?</option><option value="starter">Starter</option><option value="growth">Growth</option><option value="pro">Pro</option></select>
     <select name="subscription_status" required><option value="" selected disabled>Free trial or paid?</option><option value="trialing">14-day free trial</option><option value="active">Paid: active for one month</option></select>
-    <select name="business_type"><option value="" selected>Type of business: no ready-made menus</option><option value="school">School</option><option value="clinic">Clinic, healthcare</option><option value="shop">Shop, retail</option><option value="hardware">Hardware store (quincaillerie)</option><option value="real_estate">Real estate</option><option value="accounting">Accounting, tax, business registration</option><option value="restaurant">Restaurant</option><option value="services">Other services</option><option value="general">General</option></select>
+    <select name="business_type"><option value="" selected>Type of business: no ready-made menus</option><option value="school">School</option><option value="clinic">Clinic, healthcare</option><option value="shop">Shop, retail</option><option value="online_shop">Online shop</option><option value="hardware">Hardware store (quincaillerie)</option><option value="insurance">Insurance</option><option value="interior_design">Interior design, decoration</option><option value="real_estate">Real estate</option><option value="accounting">Accounting, tax, business registration</option><option value="restaurant">Restaurant</option><option value="services">Other services</option><option value="general">General</option></select>
     <textarea name="system_prompt" required>Concise WhatsApp assistant.</textarea>
     <button type="submit">Provision</button>
   </form>

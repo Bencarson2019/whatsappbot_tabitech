@@ -278,6 +278,10 @@ $PSQL -f db/14_billing_fixes.sql
 $PSQL -f db/15_team_tools.sql
 # 16. Campaigns: marketing consent, templates, campaigns. Run db/12 again first if this database had it before db/16
 $PSQL -f db/16_campaigns.sql
+# 17. Clients connect their own WhatsApp number on /connect
+$PSQL -f db/17_connect_whatsapp.sql
+# 18. Automation: documents, chat menus, follow-ups, sharing chats, Pabbly events
+$PSQL -f db/18_automation.sql
 ```
 
 Create the retry worker's login (`db/10` creates the `wa_dlq_worker` group role it belongs to):
@@ -444,6 +448,9 @@ GRAPH_API_VERSION=v26.0
 # Encrypts each client's WhatsApp token. Needed for clients: each one is on its own WABA (docs/per-tenant-whatsapp-tokens.md).
 # Generate with: echo "k1:$(openssl rand -base64 32)"  — keep a copy outside the server.
 WA_TOKEN_KEYS=k1:<BASE64_32_BYTES>
+# Clients connect their own number on /connect. Add these once Meta has approved the app (docs/connect-whatsapp.md).
+# META_APP_ID=<APP_ID>
+# META_SIGNUP_CONFIG_ID=<CONFIGURATION_ID>
 
 # Anthropic
 ANTHROPIC_API_KEY=<ANTHROPIC_API_KEY>
@@ -609,9 +616,9 @@ sudo apt update && sudo apt install -y caddy
 api.example.com {
 	encode zstd gzip
 
-	# The app enforces its own limits (1 MB WhatsApp, 256 KB billing, 16 MB inbox files); this is an outer cap.
-	@files path /api/inbox/conversations/*/files
-	@notfiles not path /api/inbox/conversations/*/files
+	# The app enforces its own limits (1 MB WhatsApp, 256 KB billing, 16 MB inbox files, 10 MB documents); this is an outer cap.
+	@files path /api/inbox/conversations/*/files /api/inbox/documents/file
+	@notfiles not path /api/inbox/conversations/*/files /api/inbox/documents/file
 	request_body @files {
 		max_size 17MB
 	}
@@ -803,7 +810,7 @@ Never point the smoke test at a real tenant's number: it creates a contact and m
 
 ## 15. Go-live checklist
 
-- [ ] All files `db/00` to `db/12`, then `db/14` to `db/16`, run; base schema and pg_cron job verified (`cron.job_run_details` shows a successful run)
+- [ ] All files `db/00` to `db/12`, then `db/14` to `db/18`, run; base schema and pg_cron job verified (`cron.job_run_details` shows a successful run)
 - [ ] `ssh root@` refused, password SSH refused, `ufw status` shows only 22/80/443
 - [ ] `psql` from outside the VPS to 5432/6432 times out
 - [ ] RLS query in step 5 shows `t / t` for all five tables; runtime and ingress roles have `rolbypassrls = f`

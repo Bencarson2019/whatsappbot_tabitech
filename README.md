@@ -20,16 +20,20 @@ Multi-tenant WhatsApp Cloud API + Claude + PostgreSQL (RLS) service.
   13. `14_billing_fixes.sql` current versions of `resolve_wa_tenant`, `consume_tenant_ai_quota`, `rollover_tenant_billing_periods`, `apply_billing_transition` and `enqueue_billing_notices`; run it again after any re-run of `03`, `07`, `08` or `11` (`13` is unused)
   14. `15_team_tools.sql` inbox labels, notes, quick replies and stored files (FORCE RLS)
   15. `16_campaigns.sql` marketing consent and its proof, templates, campaigns and recipients (FORCE RLS), `claim_campaign_recipients()`
+  16. `17_connect_whatsapp.sql` `connect_current_tenant_whatsapp()`: a client's owner links their own number
+  17. `18_automation.sql` documents and their search, chat menus, follow-ups, sharing chats, event outbox (FORCE RLS)
 - `ingress/` Express service (`server.js` routes, `pipeline.js` message processing, `billing-webhook.js` + `billing-prepaid.js` (Flutterwave/Tranzak), `billing-checkout.js` ("Pay now" links), `billing-notices.js` (WhatsApp reminders), `onboarding.js`, `portal.js`; `lib/media.js` WhatsApp media download, `lib/transcriber.js` speech-to-text)
 - `public/` static pages (external scripts only, for `script-src 'self'`)
 - `tests/smoke-test.sh` webhook smoke test; `tests/unit/` offline unit tests (`npm test`, mocked network and database)
 - `docs/inbox.md` staff inbox (`/inbox`): logins, roles, takeover, assignment, labels, notes, files, password reset by email code
 - `docs/campaigns.md` WhatsApp campaigns (`/campaigns`): consent, contact import, templates, sending rules
+- `docs/automation.md` automation (`/automation`): documents for the AI, ready-made chat menus by business type, follow-ups, sharing chats, Pabbly Connect events
 - `docs/security-rules.md`, `docs/breach-response.md`, `docs/ci-cd.md` security rules and what enforces them, what to do in a breach, automatic checks and deployment
 - `docs/voice-notes.md` voice-note transcription: flow, provider choice, cost
 - `docs/manual-payments.md` recording cash and bank payments
 - `docs/free-trial.md` 14-day free trial: what happens when it ends, how to extend it
-- `docs/per-tenant-whatsapp-tokens.md` each client on its own Meta Business / WABA (the client pays Meta directly): encrypted per-tenant tokens, admin API, key rotation, Embedded Signup plan
+- `docs/per-tenant-whatsapp-tokens.md` each client on its own Meta Business / WABA (the client pays Meta directly): encrypted per-tenant tokens, admin API, key rotation
+- `docs/connect-whatsapp.md` clients link their own number on `/connect` (Meta Embedded Signup): what Meta must approve, settings, protection
 - `ingress/retry-worker.js` + `ingress/lib/dlq-retry.js` separate process that retries failed messages from `wa_dead_letters`; see `docs/retry-worker.md` (systemd unit, `DLQ_*` settings, role)
 
 ## Database roles
@@ -45,6 +49,10 @@ Optional: `WHATSAPP_VERIFY_TOKEN` (GET handshake), `ANTHROPIC_MODEL`, `ANTHROPIC
 Staff inbox (see `docs/inbox.md`): `SMTP_HOST`, `SMTP_PORT` (default 465), `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` turn on "Forgot password" codes by email. The inbox works without them.
 
 Campaigns (see `docs/campaigns.md`): `CAMPAIGN_PLANS` (default `growth,pro,custom`), `CAMPAIGN_HOURS` (default `8-20`, Cameroon time), `CAMPAIGN_PRICE_XAF` (Meta's price per marketing message, for the estimate on screen; none by default).
+
+Automation (see `docs/automation.md`): `EVENT_HOSTS` (default `pabbly.com`), the only hosts events may be sent to.
+
+Connect WhatsApp (see `docs/connect-whatsapp.md`): `META_APP_ID` and `META_SIGNUP_CONFIG_ID` turn on `/connect`, with `WA_TOKEN_KEYS`.
 
 Voice notes (see `docs/voice-notes.md`): `ELEVENLABS_API_KEY` turns transcription on with ElevenLabs Scribe. Also `TRANSCRIBER_PROVIDER` (`elevenlabs` | `openai` | `none`), `TRANSCRIBER_MODEL`, `TRANSCRIBER_LANGUAGE`, `TRANSCRIBER_API_KEY` + `TRANSCRIBER_BASE_URL` (OpenAI-compatible), `TRANSCRIBE_TIMEOUT_MS`, `MAX_AUDIO_BYTES`, `MEDIA_TIMEOUT_MS`, `MEDIA_HOST_ALLOWLIST`, `AUDIO_FALLBACK_REPLY`.
 

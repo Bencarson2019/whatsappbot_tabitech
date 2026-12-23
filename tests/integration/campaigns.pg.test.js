@@ -258,6 +258,7 @@ test('a client never reaches another client; agents cannot send campaigns; Start
 
   await admin.query("UPDATE tenants SET plan_code = 'starter' WHERE id = $1", [B.id]);
   assert.equal((await api(B, 'GET', '/templates')).body.reason, 'plan');
+  await admin.query("UPDATE tenants SET plan_code = 'growth' WHERE id = $1", [B.id]);
   await admin.query('DELETE FROM tenant_wa_credentials WHERE tenant_id = $1', [B.id]);
   assert.equal((await api(B, 'GET', '/templates')).body.reason, 'no_account');
 });

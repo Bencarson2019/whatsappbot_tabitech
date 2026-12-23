@@ -108,7 +108,7 @@ export function registerWhatsAppTokenRoutes(app, adminPool, {
          ON CONFLICT (tenant_id) DO UPDATE SET
            key_id = EXCLUDED.key_id, iv = EXCLUDED.iv, ciphertext = EXCLUDED.ciphertext, auth_tag = EXCLUDED.auth_tag,
            token_fingerprint = EXCLUDED.token_fingerprint, waba_id = EXCLUDED.waba_id,
-           last_verified_at = EXCLUDED.last_verified_at, updated_at = NOW()
+           last_verified_at = EXCLUDED.last_verified_at, token_expires_at = NULL, updated_at = NOW()
          RETURNING key_id, token_fingerprint, waba_id, last_verified_at, updated_at, (xmax <> 0) AS rotated`,
         [tenantId, enc.keyId, enc.iv, enc.ciphertext, enc.authTag, tokenFingerprint(token), wabaId, verifiedAt]
       )).rows[0];

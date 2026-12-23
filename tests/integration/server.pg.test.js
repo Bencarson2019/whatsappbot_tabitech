@@ -31,7 +31,8 @@ before(async () => {
   const id = (await admin.query("INSERT INTO tenants (business_name) VALUES ('E2E') RETURNING id")).rows[0].id;
   await admin.query("INSERT INTO wa_phone_numbers (tenant_id, phone_number_id, display_phone_number) VALUES ($1, 'e2e-pn', '+237')", [id]);
   child = spawn(process.execPath, ['--import', path('./fake-apis.mjs'), path('../../ingress/server.js')], {
-    env: { PATH: process.env.PATH, PORT: String(PORT), DATABASE_URL: ADMIN_URL, META_APP_SECRET: 's', WHATSAPP_TOKEN: 't', ANTHROPIC_API_KEY: 'k', ADMIN_API_TOKEN: 'a' }
+    env: { PATH: process.env.PATH, PORT: String(PORT), DATABASE_URL: ADMIN_URL, META_APP_SECRET: 's', WHATSAPP_TOKEN: 't', ANTHROPIC_API_KEY: 'k', ADMIN_API_TOKEN: 'a',
+      META_APP_ID: '111222333', META_SIGNUP_CONFIG_ID: '444555666', WA_TOKEN_KEYS: `k1:${crypto.randomBytes(32).toString('base64')}` }
   });
   child.stdout.on('data', (d) => { output += d; });
   child.stderr.on('data', (d) => { output += d; });
@@ -57,6 +58,13 @@ test('malformed requests get a short JSON answer without internals', { skip }, a
     assert.equal(res.status, 400);
     assert.deepEqual(await res.json(), { error: 'Bad request' });
   }
+});
+
+test("only the connect page may run Meta's script", { skip }, async () => {
+  const csp = async (page) => (await fetch(`${base}${page}`)).headers.get('content-security-policy');
+  for (const page of ['/connect', '/connect.html']) assert.match(await csp(page), /script-src 'self' https:\/\/connect\.facebook\.net;/);
+  for (const page of ['/', '/inbox', '/campaigns', '/automation', '/portal', '/onboarding', '/api/inbox/options']) assert.doesNotMatch(await csp(page), /facebook/, page);
+  assert.doesNotMatch(await csp('/connect'), /unsafe/);
 });
 
 test('the server survives losing its database connections', { skip }, async () => {

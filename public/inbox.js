@@ -7,6 +7,7 @@ const T = {
     forgotHelp: 'Entrez votre e-mail. Nous vous enverrons un code à 6 chiffres.', sendCode: 'Envoyer le code', backToLogin: 'Retour à la connexion', code: 'Code à 6 chiffres',
     codeSent: "Si cet e-mail a un accès, un code vient d'y être envoyé. Il est valable 15 minutes. Pensez à regarder dans les spams.",
     choosePassword: 'Bienvenue. Choisissez votre mot de passe pour ouvrir la messagerie.', newPassword: 'Nouveau mot de passe (10 caractères minimum)', savePassword: 'Enregistrer et ouvrir',
+    needsNumber: "Votre numéro WhatsApp n'est pas encore connecté. Appuyez ici pour le connecter.", connectWhatsApp: 'Numéro WhatsApp',
     settings: 'Réglages', mine: 'Les miennes', assignTo: 'Confiée à', nobody: 'Personne', removed: 'Ancien membre',
     info: (labels, notes) => `Étiquettes (${labels}) et notes (${notes})`, addNote: 'Ajouter la note', notePlaceholder: "Note interne, jamais envoyée au client", remove: 'Supprimer', noLabels: "Aucune étiquette. Un responsable peut en créer dans Réglages.",
     allLabels: 'Toutes les étiquettes', labelsTitle: 'Étiquettes', labelsHelp: 'Pour classer les clients, par exemple « VIP » ou « À relancer ». Supprimer une étiquette la retire de tous les clients.', color: 'Couleur', add: 'Ajouter',
@@ -42,6 +43,7 @@ const T = {
     forgotHelp: 'Enter your email. We will send you a 6-digit code.', sendCode: 'Send the code', backToLogin: 'Back to sign in', code: '6-digit code',
     codeSent: 'If this email has a login, a code is on its way. It works for 15 minutes. Check your spam folder too.',
     choosePassword: 'Welcome. Choose your password to open the inbox.', newPassword: 'New password (at least 10 characters)', savePassword: 'Save and open',
+    needsNumber: 'Your WhatsApp number is not connected yet. Tap here to connect it.', connectWhatsApp: 'WhatsApp number',
     settings: 'Settings', mine: 'Mine', assignTo: 'Assigned to', nobody: 'Nobody', removed: 'Former member',
     info: (labels, notes) => `Labels (${labels}) and notes (${notes})`, addNote: 'Add note', notePlaceholder: 'Internal note, never sent to the customer', remove: 'Delete', noLabels: 'No labels yet. A manager can create them in Settings.',
     allLabels: 'All labels', labelsTitle: 'Labels', labelsHelp: 'To sort customers, for example "VIP" or "Call back". Deleting a label removes it from every customer.', color: 'Colour', add: 'Add',
@@ -218,6 +220,8 @@ async function start() {
   $('app').hidden = false;
   $('business').textContent = me.business_name;
   $('open-staff').hidden = $('open-campaigns').hidden = $('open-automation').hidden = me.role === 'agent';
+  $('open-connect').hidden = me.role !== 'owner';
+  $('needs-number').hidden = !me.needs_number;
   lastNeeds = null;
   await Promise.all([loadSetup(), loadAvailable()]);
   renderThread();
