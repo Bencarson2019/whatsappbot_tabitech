@@ -38,13 +38,15 @@ export function registerOnboardingRoute(app, adminPool, { limiter = createRateLi
 
       let client;
       try {
+        // A 'trialing' tenant gets its 14-day trial_ends_at from the trigger in db/11_free_trial_end.sql.
         client = await adminPool.connect();
         await client.query('BEGIN');
         const tenant = (await client.query(
           `INSERT INTO tenants (business_name, plan_code, subscription_status, system_prompt, monthly_ai_reply_quota, ai_replies_used,
                                 billing_contact_wa_id, billing_email, billing_language)
            VALUES ($1,$2,$3,$4,$5,0,$6,$7,$8)
-           RETURNING id, business_name, plan_code, subscription_status, monthly_ai_reply_quota, billing_contact_wa_id, billing_email, billing_language`,
+           RETURNING id, business_name, plan_code, subscription_status, monthly_ai_reply_quota, billing_contact_wa_id, billing_email, billing_language,
+                     trial_ends_at`,
           [businessName, planCode, status, systemPrompt, PLAN_QUOTAS[planCode], billingWaId, billingEmail, billingLanguage]
         )).rows[0];
         const phone = (await client.query(

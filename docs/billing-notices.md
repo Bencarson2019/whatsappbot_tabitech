@@ -6,7 +6,7 @@ Builds on `docs/billing-mobile-money.md`. Run `db/08_billing_notices.sql` after 
 
 1. **Renewal reminder**, 3 days before their paid month ends (Flutterwave / Tranzak clients only):
    a WhatsApp template from your platform number with a **Payer / Pay now** button.
-2. **Past-due notice** once their account is `past_due`, again every 72 hours while it stays unpaid (same button).
+2. **Past-due notice** once their account is `past_due` (unpaid month, or free trial over), again every 72 hours while it stays unpaid (same button).
 3. The button opens `https://<your domain>/pay/<token>`: business name, plan, amount in XAF, and one button per
    payment method: **Mobile Money (MTN / Orange)** through Tranzak, and **card or Mobile Money** through Flutterwave
    (shown only when the client has a billing email, because Flutterwave requires one). Pressing it creates the
@@ -65,6 +65,6 @@ that will not fix themselves (bad number, template not approved) stop at once. C
 ## Known gaps
 
 - Stripe / Paystack tenants get no WhatsApp past-due notice (the pay link only does Flutterwave / Tranzak).
-- `rollover_tenant_billing_periods()` keeps `trialing` tenants rolling forever: trials never end on their own.
-  Decide a trial length, then end trials in rollover (they become `past_due` and get the notice).
+- There is no reminder *before* a free trial ends (the renewal template says "paid until"); the past-due notice goes
+  out when it ends. See [free-trial.md](free-trial.md).
 - The bot's own replies keep working for paid tenants only; a past-due client's customers simply get no AI reply.

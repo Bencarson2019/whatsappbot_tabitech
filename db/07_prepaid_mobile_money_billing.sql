@@ -32,7 +32,9 @@ ALTER TABLE tenants ADD COLUMN IF NOT EXISTS paid_through TIMESTAMPTZ;
 
 -- ---------------------------------------------------------------- rollover
 -- PLACEHOLDER (to be confirmed): c_grace = how long a prepaid tenant stays 'active' after its period ends unpaid
--- before it becomes 'past_due'. Change the constant below and re-run this file to adjust.
+-- before it becomes 'past_due'.
+-- SUPERSEDED by db/11_free_trial_end.sql, which holds the current version: change the constant there. If you run
+-- this file again, run 11 after it, or free trials never end.
 -- AI replies stop at billing_period_end anyway (consume_tenant_ai_quota checks NOW() < billing_period_end);
 -- the grace only delays the past_due status and its notice.
 CREATE OR REPLACE FUNCTION rollover_tenant_billing_periods()

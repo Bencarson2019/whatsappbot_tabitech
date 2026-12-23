@@ -9,7 +9,7 @@ The prices were set on 22 Dec 2026. The other two are still working defaults:
 | Placeholder | Current value | Where to change it |
 |---|---|---|
 | XAF price per plan | starter 12,500, growth 35,000, pro 120,000 | `BILLING_PLAN_MAP` env var (no code change) |
-| Grace before `past_due` | 3 days | `c_grace` in `db/07_prepaid_mobile_money_billing.sql`, re-run the file |
+| Grace before `past_due` | 3 days | `c_grace` in `db/11_free_trial_end.sql`, re-run that file |
 | Early payment for another plan | switches plan and quota immediately | `apply_billing_transition` in `db/07` (alternative: apply at next period) |
 
 ## Setup
@@ -47,6 +47,7 @@ Register the webhook URL in each dashboard. For Tranzak, use webhooks rather tha
 Mobile money payments are one-off, so the provider never tells us a month went unpaid. Each successful payment buys
 one month:
 
+- Free trial: 14 days, one AI-reply quota for the whole trial. See [free-trial.md](free-trial.md).
 - Trial, lapsed, `past_due` or `canceled` tenant pays: a new one-month period starts now, usage resets, plan is set
   from the amount.
 - Active tenant pays early: the current period and its usage stay; `tenants.paid_through` moves one month later.

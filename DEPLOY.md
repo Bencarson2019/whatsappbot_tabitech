@@ -269,6 +269,8 @@ $PSQL -f db/08_billing_notices.sql
 $PSQL -f db/09_tenant_whatsapp_tokens.sql
 # 10. Retry schedule and roles for the retry worker
 $PSQL -f db/10_dead_letter_retry.sql
+# 11. 14-day free trial. Must come after 03 and 07: run it again if you ever re-run either of them
+$PSQL -f db/11_free_trial_end.sql
 ```
 
 Create the retry worker's login (`db/10` creates the `wa_dlq_worker` group role it belongs to):
@@ -762,7 +764,7 @@ Never point the smoke test at a real tenant's number: it creates a contact and m
 
 ## 15. Go-live checklist
 
-- [ ] All files `db/00` to `db/10` run and gap 2 in section 0 handled; base schema and pg_cron job verified (`cron.job_run_details` shows a successful run)
+- [ ] All files `db/00` to `db/11` run and gap 2 in section 0 handled; base schema and pg_cron job verified (`cron.job_run_details` shows a successful run)
 - [ ] `ssh root@` refused, password SSH refused, `ufw status` shows only 22/80/443
 - [ ] `psql` from outside the VPS to 5432/6432 times out
 - [ ] RLS query in step 5 shows `t / t` for all five tables; runtime and ingress roles have `rolbypassrls = f`
