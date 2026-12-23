@@ -9,7 +9,7 @@ import {
 const STRIPE_TOLERANCE_SECONDS = 300;
 
 // Quotas are decided server-side from the provider's price/plan id, never from customer-editable metadata.
-const PLAN_QUOTAS = { starter: 1000, growth: 3500, pro: 12000 };
+export const PLAN_QUOTAS = { starter: 1000, growth: 3500, pro: 12000 };
 
 // Explicit event allowlists. Anything not listed is acknowledged and ignored.
 const ACTIONS = {
@@ -59,16 +59,19 @@ function extract(provider, payload) {
     const obj = payload?.data?.object ?? {};
     const isSubscription = String(payload?.type).startsWith('customer.subscription.');
     const line = obj.lines?.data?.[0];
-    const price = line?.price ?? obj.items?.data?.[0]?.price;
+    const item = obj.items?.data?.[0];
+    // API versions from 2025-03-31 moved these fields; the first path in each pair is the current one.
+    const parent = obj.parent?.subscription_details;
+    const price = line?.pricing?.price_details?.price ?? line?.price ?? item?.price;
     return {
       eventId: payload?.id,
       eventType: payload?.type,
       eventTs: toIso(payload?.created),
-      tenantId: obj.metadata?.tenant_id ?? obj.subscription_details?.metadata?.tenant_id ?? line?.metadata?.tenant_id,
-      subscriptionId: isSubscription ? obj.id : obj.subscription ?? null,
-      priceRef: price?.id ?? null,
-      periodStart: toIso(line?.period?.start ?? obj.current_period_start),
-      periodEnd: toIso(line?.period?.end ?? obj.current_period_end)
+      tenantId: obj.metadata?.tenant_id ?? parent?.metadata?.tenant_id ?? obj.subscription_details?.metadata?.tenant_id ?? line?.metadata?.tenant_id,
+      subscriptionId: isSubscription ? obj.id : parent?.subscription ?? obj.subscription ?? null,
+      priceRef: typeof price === 'string' ? price : price?.id ?? null,
+      periodStart: toIso(line?.period?.start ?? item?.current_period_start ?? obj.current_period_start),
+      periodEnd: toIso(line?.period?.end ?? item?.current_period_end ?? obj.current_period_end)
     };
   }
   const data = payload?.data ?? {};
@@ -180,7 +183,10 @@ export function registerBillingWebhook(app, pool, { env = process.env, fetchImpl
         }
         return res.status(500).json({ error: 'Temporary failure' }); // provider will retry
       }
-      if (evt.ignored) return res.status(200).json({ ignored: true, reason: evt.ignored });
+      if (evt.ignored) {
+        if (evt.ignored.startsWith('verify_')) console.warn('billing: payment could not be verified', { provider, reason: evt.ignored });
+        return res.status(200).json({ ignored: true, reason: evt.ignored });
+      }
       if (!evt.tenantId) return res.status(200).json({ ignored: true, reason: 'no_tenant' });
 
       const planCode = evt.priceRef ? planMap[evt.priceRef] ?? null : null;
@@ -206,6 +212,12 @@ export function registerBillingWebhook(app, pool, { env = process.env, fetchImpl
 
     const planCode = evt.priceRef ? planMap[evt.priceRef] ?? null : null;
     const quota = planCode ? PLAN_QUOTAS[planCode] ?? null : null;
+
+    // Only a price we sell buys time. Otherwise any small charge carrying a tenant_id would renew that tenant.
+    if ((action === 'renew' || action === 'upgrade') && quota == null) {
+      console.warn('billing: price matches no plan', { provider, eventId: evt.eventId, tenantId: evt.tenantId, priceRef: evt.priceRef });
+      return res.status(200).json({ ignored: true, reason: 'unknown_price' });
+    }
 
     try {
       const { rows } = await transition(provider, evt, action, planCode, quota, payloadHash);

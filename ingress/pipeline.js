@@ -4,13 +4,31 @@ import { TranscriptionError } from './lib/transcriber.js';
 import { assertMetaUrl } from './lib/wa-tokens.js';
 
 export const DEFAULT_SYSTEM_PROMPT =
-  'You are a concise WhatsApp assistant. Reply in plain text. Start with [HANDOFF] if human escalation is needed.';
+  'You are a concise WhatsApp assistant.';
+/** Added to every client's own system prompt, so language and human handoff work whatever the client wrote there. */
+export const PLATFORM_RULES = `Rules for every reply:
+- Language: reply in the language of the customer's latest message. Customers mostly write in French or English, and may switch at any time: switch with them. If a message is too short to tell, keep the language already used in the conversation; if there is none, answer briefly in both French and English.
+- Format: plain text for WhatsApp, usually one to four short sentences. No headings, tables or Markdown links.
+- Human handoff: if the customer asks for a person, is upset about a problem you cannot solve, or needs something you cannot do or do not know, start your reply with [HANDOFF], then one short sentence in the customer's language saying that a member of the team will reply here. The marker is removed before sending and stops automatic replies to this customer, so use it only then and never mention it.`;
 export const DEFAULT_AUDIO_FALLBACK_REPLY =
   "Sorry, I couldn't listen to your voice note. Could you send your message as text, please?\n\n" +
   "Désolé, je n'ai pas pu écouter votre note vocale. Pourriez-vous envoyer votre message par écrit, s'il vous plaît ?";
 export const AUDIO_PLACEHOLDER = '[voice note: could not be transcribed]';
 const HANDOFF_RE = /\[HANDOFF\]/gi;
-const FALLBACK_REPLY = 'Let me connect you with a specialist.';
+const HANDOFF_FALLBACK_REPLY =
+  'Un membre de notre équipe va vous répondre ici.\n\nA member of our team will reply to you here.';
+const MAX_WHATSAPP_TEXT = 4096;
+
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+/** Short, log-safe description of a failed API response: status plus the provider's own code and message. */
+async function describeFailure(label, res) {
+  const err = (await res.json().catch(() => null))?.error;
+  const code = err?.code ?? err?.type;
+  const detail = err?.error_data?.details ?? err?.message;
+  const text = `${label} returned ${res.status}${code != null ? ` (${code})` : ''}${detail ? `: ${String(detail).slice(0, 300)}` : ''}`;
+  return Object.assign(new Error(text), { status: res.status });
+}
 
 /**
  * Turns a verified, parsed WhatsApp webhook payload into message events and delivery statuses.
@@ -78,7 +96,10 @@ export function createPipeline({
     graphVersion = 'v26.0',
     anthropicApiKey,
     anthropicModel,
+    anthropicEffort = 'low',
     fetchTimeoutMs = 20_000,
+    claudeTimeoutMs = 45_000,
+    lookupRetryMs = 500,
     mediaTimeoutMs = 15_000,
     maxAudioBytes = 2 * 1024 * 1024,
     maxTranscriptChars = 4000,
@@ -124,7 +145,8 @@ export function createPipeline({
       }),
       signal: AbortSignal.timeout(fetchTimeoutMs)
     });
-    if (!waRes.ok) throw new Error(`WhatsApp API returned ${waRes.status}`);
+    // Meta's code matters: 131042, for example, means the client's own Meta account has a payment problem.
+    if (!waRes.ok) throw await describeFailure('WhatsApp API', waRes);
     return (await waRes.json())?.messages?.[0]?.id ?? null;
   }
 
@@ -148,7 +170,8 @@ export function createPipeline({
    * Voice note -> text. A cheap dedupe check runs first so a redelivered webhook is not downloaded or billed twice
    * (the INSERT ... ON CONFLICT later stays the real dedupe). Returns the transcribed event, or null to stop.
    */
-  async function transcribeAudioEvent(tenantId, evt, fail) {
+  async function transcribeAudioEvent(tenant, evt, fail) {
+    const tenantId = tenant.tenant_id;
     try {
       const seen = await withTenant(runtimePool, tenantId, async (client) => (await client.query(
         `SELECT EXISTS (SELECT 1 FROM wa_messages WHERE tenant_id = $1::uuid AND wa_message_id = $2) AS seen`,
@@ -158,6 +181,11 @@ export function createPipeline({
     } catch (err) {
       await fail(tenantId, evt, 'db_context', err);
       return null;
+    }
+    // Trial over, unpaid or quota used up: nothing will be answered, so do not pay for a transcription either.
+    if (tenant.has_quota === false) {
+      const metadata = { source: 'audio', voice: evt.media.voice === true, media_id: evt.media.id, mime_type: evt.media.mimeType };
+      return { ...evt, textBody: AUDIO_PLACEHOLDER, noReply: true, metadata: { ...metadata, transcription_failed: true, reason: 'no_quota' } };
     }
     return transcribeEvent(tenantId, evt, fail);
   }
@@ -193,24 +221,31 @@ export function createPipeline({
     }
   }
 
+  /** The message is already ACKed and has no tenant to file a dead letter under, so ride out a short database outage. */
+  async function resolveTenant(phoneNumberId) {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return (await ingressPool.query(
+          'SELECT tenant_id, system_prompt, has_quota FROM resolve_wa_tenant($1) LIMIT 1', [phoneNumberId]
+        )).rows[0];
+      } catch (err) {
+        if (attempt >= 5) throw err;
+        await sleep(lookupRetryMs * 2 ** (attempt - 1));
+      }
+    }
+  }
+
   /**
    * Handles one inbound message end to end. Options (used by the retry worker): `tenant` skips the phone-number
    * lookup, and `onDeadLetter(tenantId, evt, stage, err, contactId)` replaces the dead-letter insert.
    */
   async function processEvent(inbound, { tenant: knownTenant = null, onDeadLetter = recordDeadLetter } = {}) {
-    let tenant = knownTenant;
-    if (!tenant) {
-      const { rows } = await ingressPool.query(
-        'SELECT tenant_id, system_prompt FROM resolve_wa_tenant($1) LIMIT 1',
-        [inbound.phoneNumberId]
-      );
-      tenant = rows[0];
-    }
+    const tenant = knownTenant ?? await resolveTenant(inbound.phoneNumberId);
     if (!tenant?.tenant_id) return;
     const tenantId = tenant.tenant_id;
     const fail = onDeadLetter;
 
-    const evt = inbound.kind === 'audio' ? await transcribeAudioEvent(tenantId, inbound, fail) : inbound;
+    const evt = inbound.kind === 'audio' ? await transcribeAudioEvent(tenant, inbound, fail) : inbound;
     if (!evt) return;
 
     let state;
@@ -236,7 +271,7 @@ export function createPipeline({
           [tenantId, evt.waId, evt.profileName, evt.wamid, evt.textBody, JSON.stringify(evt.metadata ?? {})]
         );
         const row = r.rows[0];
-        if (!row || !row.is_new_message || row.should_pause_bot || evt.audioFailed) return { ...row, claude_messages: [] };
+        if (!row || !row.is_new_message || row.should_pause_bot || evt.audioFailed || evt.noReply) return { ...row, claude_messages: [] };
 
         return { ...row, claude_messages: await loadClaudeHistory(client, tenantId, row.contact_id) };
       });
@@ -245,7 +280,7 @@ export function createPipeline({
       return;
     }
 
-    if (!state?.is_new_message || state.should_pause_bot) return;
+    if (!state?.is_new_message || state.should_pause_bot || evt.noReply) return;
     await deliverReply(tenant, evt, state.contact_id, state.claude_messages, fail);
   }
 
@@ -262,26 +297,32 @@ export function createPipeline({
     return toClaudeMessages(hist.rows);
   }
 
-  /** Claude call. Returns the reply with [HANDOFF] stripped and whether a human handoff was requested. */
+  /**
+   * Claude call. Returns the reply with [HANDOFF] stripped and whether a human handoff was requested.
+   * Current Claude models think before answering and that counts towards max_tokens, so the cap leaves room for it and
+   * effort is kept low; reply length is set by PLATFORM_RULES. An answer with no text is an error (it is retried).
+   */
   async function generateReply(systemPrompt, messages) {
     const claudeRes = await fetchImpl('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'x-api-key': anthropicApiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
       body: JSON.stringify({
         model: anthropicModel,
-        max_tokens: 600,
-        system: systemPrompt || DEFAULT_SYSTEM_PROMPT,
+        max_tokens: 4096,
+        ...(anthropicEffort ? { output_config: { effort: anthropicEffort } } : {}),
+        system: `${systemPrompt || DEFAULT_SYSTEM_PROMPT}\n\n${PLATFORM_RULES}`,
         messages
       }),
-      signal: AbortSignal.timeout(fetchTimeoutMs)
+      signal: AbortSignal.timeout(claudeTimeoutMs)
     });
-    if (!claudeRes.ok) throw new Error(`Claude API returned ${claudeRes.status}`);
+    if (!claudeRes.ok) throw await describeFailure('Claude API', claudeRes);
     const data = await claudeRes.json();
     const raw = (data.content ?? []).filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
-    return {
-      needsHandoff: /\[HANDOFF\]/i.test(raw),
-      cleanText: raw.replace(HANDOFF_RE, '').replace(/\s{3,}/g, '\n\n').trim() || FALLBACK_REPLY
-    };
+    if (data.stop_reason === 'refusal') return { needsHandoff: true, cleanText: HANDOFF_FALLBACK_REPLY };
+    const needsHandoff = /\[HANDOFF\]/i.test(raw);
+    const text = raw.replace(HANDOFF_RE, '').replace(/\s{3,}/g, '\n\n').trim();
+    if (!text && !needsHandoff) throw new Error(`Claude returned no text (stop_reason ${data.stop_reason ?? 'unknown'})`);
+    return { needsHandoff, cleanText: (text || HANDOFF_FALLBACK_REPLY).slice(0, MAX_WHATSAPP_TEXT) };
   }
 
   /**
@@ -312,16 +353,25 @@ export function createPipeline({
       return 'fallback_sent';
     }
 
-    if (!claudeMessages?.length) return 'no_history';
+    // Claude rejects a conversation that ends with an assistant turn (two messages answered at the same moment).
+    const messages = [...(claudeMessages ?? [])];
+    while (messages.length && messages.at(-1).role !== 'user') messages.pop();
+    if (!messages.length) return 'no_history';
 
-    const quota = (await runtimePool.query('SELECT allowed FROM consume_tenant_ai_quota($1::uuid, 1)', [tenantId])).rows[0];
+    let quota;
+    try {
+      quota = (await runtimePool.query('SELECT allowed FROM consume_tenant_ai_quota($1::uuid, 1)', [tenantId])).rows[0];
+    } catch (err) {
+      await fail(tenantId, evt, 'db_context', err, contactId);
+      return 'failed';
+    }
     if (!quota?.allowed) return 'no_quota';
 
     // From here on a failure means the customer got no reply: refund the quota and record a dead letter.
     let cleanText;
     let needsHandoff;
     try {
-      ({ cleanText, needsHandoff } = await generateReply(tenant.system_prompt, claudeMessages));
+      ({ cleanText, needsHandoff } = await generateReply(tenant.system_prompt, messages));
     } catch (err) {
       await refundQuota(tenantId);
       await fail(tenantId, evt, 'claude_call', err, contactId);

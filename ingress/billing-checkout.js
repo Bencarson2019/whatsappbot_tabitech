@@ -95,8 +95,15 @@ function page(lang, body, status = 200) {
   };
 }
 
+// Browsers apply form-action to the redirect after a form post too, so the site-wide form-action 'self' silently blocks
+// the jump to Tranzak or Flutterwave. Only the pay pages allow it; everything else on them stays locked down.
+const PAY_CSP =
+  "default-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self' https:; frame-ancestors 'none'";
+
+const bothPages = (key, status) => page('fr', `<p>${esc(T.fr[key])}</p><p lang="en">${esc(T.en[key])}</p>`, status);
+
 const send = (res, { status, html }) =>
-  res.status(status).set('Cache-Control', 'no-store').type('html').send(html);
+  res.status(status).set('Cache-Control', 'no-store').set('Content-Security-Policy', PAY_CSP).type('html').send(html);
 
 // ------------------------------------------------------------------ routes
 /**
@@ -120,7 +127,7 @@ export function registerCheckoutRoutes(app, pool, billing, { env = process.env, 
 
   async function load(token) {
     const claim = verifyPayToken(token, secret);
-    if (!claim || !(claim.plan in prices)) return null;
+    if (!claim || !Object.hasOwn(prices, claim.plan)) return null;
     const { rows } = await pool.query('SELECT * FROM get_billing_checkout($1::uuid)', [claim.tenantId]);
     if (!rows[0]) return null;
     return { claim, tenant: rows[0], amount: prices[claim.plan] };
@@ -137,9 +144,9 @@ export function registerCheckoutRoutes(app, pool, billing, { env = process.env, 
       ctx = await load(req.params.token);
     } catch (err) {
       console.error('pay page failed', err.message);
-      return send(res, page('fr', `<p>${esc(T.fr.unavailable)}</p>`, 503));
+      return send(res, bothPages('unavailable', 503));
     }
-    if (!ctx) return send(res, page('fr', `<p>${esc(T.fr.expired)}</p><p lang="en">${esc(T.en.expired)}</p>`, 404));
+    if (!ctx) return send(res, bothPages('expired', 404));
     const lang = ctx.tenant.billing_language === 'en' ? 'en' : 'fr';
     const t = T[lang];
     const usable = providers.filter((p) => p !== 'flutterwave' || ctx.tenant.billing_email);
@@ -160,9 +167,9 @@ export function registerCheckoutRoutes(app, pool, billing, { env = process.env, 
       ctx = await load(req.params.token);
     } catch (err) {
       console.error('pay start failed', err.message);
-      return send(res, page('fr', `<p>${esc(T.fr.unavailable)}</p>`, 503));
+      return send(res, bothPages('unavailable', 503));
     }
-    if (!ctx) return send(res, page('fr', `<p>${esc(T.fr.expired)}</p>`, 404));
+    if (!ctx) return send(res, bothPages('expired', 404));
     const lang = ctx.tenant.billing_language === 'en' ? 'en' : 'fr';
     if (!providers.includes(provider) || (provider === 'flutterwave' && !ctx.tenant.billing_email)) {
       return send(res, page(lang, `<p>${esc(T[lang].noProvider)}</p>`, 404));
@@ -199,7 +206,7 @@ export function registerCheckoutRoutes(app, pool, billing, { env = process.env, 
       const { rows } = await pool.query('SELECT * FROM get_billing_checkout($1::uuid)', [req.params.id]).catch(() => ({ rows: [] }));
       if (!rows[0]) return res.status(404).json({ error: 'Unknown tenant' });
       const plan = typeof req.query.plan === 'string' ? req.query.plan : rows[0].plan_code;
-      if (!(plan in prices)) return res.status(400).json({ error: `No ${currency} price for plan ${plan} in BILLING_PLAN_MAP` });
+      if (!Object.hasOwn(prices, plan)) return res.status(400).json({ error: `No ${currency} price for plan ${plan} in BILLING_PLAN_MAP` });
       const link = makeLink(rows[0].tenant_id, plan);
       return res.json({ url: link.url, plan, amount: prices[plan], currency, expires_in_days: PAY_LINK_TTL_DAYS });
     });

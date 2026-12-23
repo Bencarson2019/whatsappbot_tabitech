@@ -37,21 +37,20 @@ Order of work: [1 VPS](#1-provision-the-vps) → [2 hardening](#2-harden-the-ser
 
 ## 0. Known gaps to close before go-live
 
-Read these first. Items 1 and 3 have since been built; items 2, 4 and 5 still apply.
+Read these first. Items 1, 2 and 3 are done; items 4 and 5 still apply.
 
 1. **Base schema: done.** `db/00_base_schema.sql` creates the base tables with row-level security. Run it first, as shown
    in [step 5](#5-run-the-preflight-audit-then-the-migrations).
-2. **`wa_maintenance` is `NOLOGIN`, but pg_cron must log in as it.** pg_cron opens a session as the job's
-   `username`, and PostgreSQL 16 refuses that for a `NOLOGIN` role, so the retention job would fail every night.
-   [Step 4](#4-create-the-database-and-roles) works around it (role gets `LOGIN` with no password, pg_hba rejects
-   it, pg_cron uses background workers).
+2. **pg_cron jobs as `wa_maintenance`: done.** The role has `LOGIN` with no password, pg_hba rejects it and pg_cron
+   uses background workers ([step 3](#3-install-postgresql-16-and-pg_cron), [step 4](#4-create-the-database-and-roles)).
+   Tested with a real scheduled run on PostgreSQL 16.
 3. **Past-due notices and renewal reminders: done.** The app sends them once `db/08` is installed, the settings in
    [step 7](#7-install-the-app-and-its-environment) are filled in and Meta has approved the templates
    ([step 12](#12-message-template-approval)).
 4. **Portal is internal-only.** It uses one shared `ADMIN_API_TOKEN` and takes `tenant_id` from the request.
    Do not give that token to tenants.
 5. **In-memory queue.** A crash between the 200 ACK and the reply loses that reply. Restarts during traffic
-   (deploys) should be rare and quick. Failures the app catches are retried by the retry worker
+   (deploys) finish the messages in progress first. Failures the app catches are retried by the retry worker
    ([step 8](#8-systemd-unit)).
 
 ---
@@ -271,6 +270,8 @@ $PSQL -f db/09_tenant_whatsapp_tokens.sql
 $PSQL -f db/10_dead_letter_retry.sql
 # 11. 14-day free trial. Must come after 03 and 07: run it again if you ever re-run either of them
 $PSQL -f db/11_free_trial_end.sql
+# 14. Billing fixes. Must come last: run it again if you ever re-run 03, 07, 08 or 11
+$PSQL -f db/14_billing_fixes.sql
 ```
 
 Create the retry worker's login (`db/10` creates the `wa_dlq_worker` group role it belongs to):
@@ -295,7 +296,7 @@ Grants the migrations don't cover (base tables and the admin role):
 
 ```sql
 -- sudo -u postgres psql -d whatsappbot
-GRANT SELECT, INSERT, UPDATE ON wa_contacts, wa_messages, wa_dead_letters TO wa_bot_runtime;
+-- wa_bot_runtime already has what it needs from db/00 (on purpose, it cannot rewrite wa_messages).
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO wa_bot_runtime;
 
 GRANT SELECT, INSERT ON tenants, wa_phone_numbers TO wa_admin;
@@ -438,6 +439,8 @@ GRAPH_API_VERSION=v26.0
 # Anthropic
 ANTHROPIC_API_KEY=<ANTHROPIC_API_KEY>
 ANTHROPIC_MODEL=claude-sonnet-5-5
+# How long the model thinks before replying (low, medium, high). Leave empty only for older models that reject it.
+ANTHROPIC_EFFORT=low
 
 # Postgres via PgBouncer (port 6432). One login per role.
 DATABASE_URL=postgres://wa_bot_runtime:<PW_RUNTIME>@127.0.0.1:6432/whatsappbot
@@ -507,7 +510,7 @@ Restart=always
 RestartSec=3
 # Let in-flight replies finish on stop/restart
 KillSignal=SIGTERM
-TimeoutStopSec=20
+TimeoutStopSec=75
 
 # Hardening
 NoNewPrivileges=yes
@@ -764,7 +767,7 @@ Never point the smoke test at a real tenant's number: it creates a contact and m
 
 ## 15. Go-live checklist
 
-- [ ] All files `db/00` to `db/11` run and gap 2 in section 0 handled; base schema and pg_cron job verified (`cron.job_run_details` shows a successful run)
+- [ ] All files `db/00` to `db/11`, then `db/14`, run; base schema and pg_cron job verified (`cron.job_run_details` shows a successful run)
 - [ ] `ssh root@` refused, password SSH refused, `ufw status` shows only 22/80/443
 - [ ] `psql` from outside the VPS to 5432/6432 times out
 - [ ] RLS query in step 5 shows `t / t` for all five tables; runtime and ingress roles have `rolbypassrls = f`

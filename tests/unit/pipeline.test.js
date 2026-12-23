@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
-  AUDIO_PLACEHOLDER, DEFAULT_AUDIO_FALLBACK_REPLY, createPipeline, parseWebhookPayload, toClaudeMessages
+  AUDIO_PLACEHOLDER, DEFAULT_AUDIO_FALLBACK_REPLY, PLATFORM_RULES, createPipeline, parseWebhookPayload, toClaudeMessages
 } from '../../ingress/pipeline.js';
 import { fakeFetch, fakePool, json } from './helpers.js';
 
@@ -88,7 +88,7 @@ test('voice note: transcribed, stored as text with audio metadata, answered thro
   assert.equal(q('consume_tenant_ai_quota').length, 1);
   const [claude] = sent(fetchImpl, 'api.anthropic.com');
   const body = JSON.parse(claude.init.body);
-  assert.equal(body.system, 'Tenant prompt');
+  assert.equal(body.system, `Tenant prompt\n\n${PLATFORM_RULES}`);
   assert.deepEqual(body.messages, [{ role: 'user', content: '[voice note transcript] Bonjour, je veux commander deux pagnes.' }]);
 
   const [reply] = sent(fetchImpl, '/pn1/messages');

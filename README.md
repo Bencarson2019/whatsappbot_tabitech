@@ -15,11 +15,13 @@ Multi-tenant WhatsApp Cloud API + Claude + PostgreSQL (RLS) service.
   8. `08_billing_notices.sql` client billing contact, renewal-reminder / past-due notice queue, "Pay now" checkout lookup
   9. `09_tenant_whatsapp_tokens.sql` encrypted per-tenant WhatsApp access tokens (`tenant_wa_credentials`, FORCE RLS)
   10. `10_dead_letter_retry.sql` retry schedule + lease columns on `wa_dead_letters`, `claim_wa_dead_letters()`, roles `wa_dlq_owner` / `wa_dlq_worker`
-  11. `11_free_trial_end.sql` 14-day free trial (`trial_ends_at`), current `rollover_tenant_billing_periods()`; run it again after any re-run of `03` or `07`
+  11. `11_free_trial_end.sql` 14-day free trial (`trial_ends_at`), run it again after any re-run of `03` or `07`
+  12. `14_billing_fixes.sql` current versions of `resolve_wa_tenant`, `consume_tenant_ai_quota`, `rollover_tenant_billing_periods`, `apply_billing_transition` and `enqueue_billing_notices`; run it again after any re-run of `03`, `07`, `08` or `11` (`12` belongs to the staff inbox, `13` is unused)
 - `ingress/` Express service (`server.js` routes, `pipeline.js` message processing, `billing-webhook.js` + `billing-prepaid.js` (Flutterwave/Tranzak), `billing-checkout.js` ("Pay now" links), `billing-notices.js` (WhatsApp reminders), `onboarding.js`, `portal.js`; `lib/media.js` WhatsApp media download, `lib/transcriber.js` speech-to-text)
 - `public/` static pages (external scripts only, for `script-src 'self'`)
 - `tests/smoke-test.sh` webhook smoke test; `tests/unit/` offline unit tests (`npm test`, mocked network and database)
 - `docs/voice-notes.md` voice-note transcription: flow, provider choice, cost
+- `docs/manual-payments.md` recording cash and bank payments
 - `docs/free-trial.md` 14-day free trial: what happens when it ends, how to extend it
 - `docs/per-tenant-whatsapp-tokens.md` clients on their own Meta Business / WABA: encrypted per-tenant tokens, admin API, key rotation, Embedded Signup plan
 - `ingress/retry-worker.js` + `ingress/lib/dlq-retry.js` separate process that retries failed messages from `wa_dead_letters`; see `docs/retry-worker.md` (systemd unit, `DLQ_*` settings, role)
@@ -32,12 +34,13 @@ Required: `META_APP_SECRET`, `WHATSAPP_TOKEN`, `ANTHROPIC_API_KEY`, `DATABASE_UR
 
 Per-tenant WhatsApp tokens (see `docs/per-tenant-whatsapp-tokens.md`): `WA_TOKEN_KEYS=k1:<base64 32-byte key>` turns them on (needs `db/09`); tenants without a stored token use `WHATSAPP_TOKEN`, which may then be omitted only if every tenant has its own. Billing notices always use `WHATSAPP_TOKEN` (they go from your own number).
 
-Optional: `WHATSAPP_VERIFY_TOKEN` (GET handshake), `ANTHROPIC_MODEL`, `INGRESS_DATABASE_URL`, `BILLING_DATABASE_URL` (enables `/webhooks/billing/:provider`, needs at least one configured provider and `BILLING_PLAN_MAP`; see `docs/billing-mobile-money.md` for Flutterwave and Tranzak and `docs/billing-notices.md` for pay links and reminders), `ADMIN_API_TOKEN` (+ `ADMIN_DATABASE_URL` for onboarding), `WORKER_CONCURRENCY`, `MAX_QUEUED_EVENTS`.
+Optional: `WHATSAPP_VERIFY_TOKEN` (GET handshake), `ANTHROPIC_MODEL`, `ANTHROPIC_EFFORT` (default `low`; set it empty for an older model that rejects it), `SHUTDOWN_TIMEOUT_MS` (default 60000: how long a restart waits for messages in progress), `INGRESS_DATABASE_URL`, `BILLING_DATABASE_URL` (enables `/webhooks/billing/:provider`, needs at least one configured provider and `BILLING_PLAN_MAP`; see `docs/billing-mobile-money.md` for Flutterwave and Tranzak and `docs/billing-notices.md` for pay links and reminders), `ADMIN_API_TOKEN` (+ `ADMIN_DATABASE_URL` for onboarding), `WORKER_CONCURRENCY`, `MAX_QUEUED_EVENTS`.
 
 Voice notes (see `docs/voice-notes.md`): `ELEVENLABS_API_KEY` turns transcription on with ElevenLabs Scribe. Also `TRANSCRIBER_PROVIDER` (`elevenlabs` | `openai` | `none`), `TRANSCRIBER_MODEL`, `TRANSCRIBER_LANGUAGE`, `TRANSCRIBER_API_KEY` + `TRANSCRIBER_BASE_URL` (OpenAI-compatible), `TRANSCRIBE_TIMEOUT_MS`, `MAX_AUDIO_BYTES`, `MEDIA_TIMEOUT_MS`, `MEDIA_HOST_ALLOWLIST`, `AUDIO_FALLBACK_REPLY`.
 
 ## Known limitations
 - The portal API is guarded by one shared admin token and takes `tenant_id` from the request: internal use only.
-- Events are processed in memory after the 200 ACK; a crash between ACK and reply loses that reply (Meta will not retry a 200). Failures the pipeline catches are retried by the retry worker (`docs/retry-worker.md`).
+- Events are processed in memory after the 200 ACK. A normal restart finishes them first; a crash between ACK and reply loses that reply (Meta will not retry a 200). Failures the pipeline catches are retried by the retry worker (`docs/retry-worker.md`).
 - `wa_dead_letters.failed_stage` values `media_download` and `transcription` need `db/06_audio_transcription.sql`.
+- Pages used by staff (`/onboarding`, `/portal`, `/manual-payment`) are in English only. Bot replies follow the customer's language; pay pages and billing notices follow the client's `billing_language`.
 - Replies are text only, including replies to voice notes.

@@ -9,8 +9,8 @@ The prices were set on 22 Dec 2026. The other two are still working defaults:
 | Placeholder | Current value | Where to change it |
 |---|---|---|
 | XAF price per plan | starter 12,500, growth 35,000, pro 120,000 | `BILLING_PLAN_MAP` env var (no code change) |
-| Grace before `past_due` | 3 days | `c_grace` in `db/11_free_trial_end.sql`, re-run that file |
-| Early payment for another plan | switches plan and quota immediately | `apply_billing_transition` in `db/07` (alternative: apply at next period) |
+| Grace before `past_due` | 3 days | `c_grace` in `db/14_billing_fixes.sql`, re-run that file |
+| Early payment for another plan | switches plan and quota immediately | `apply_billing_transition` in `db/14` (alternative: apply at next period) |
 
 ## Setup
 
@@ -34,7 +34,7 @@ Register the webhook URL in each dashboard. For Tranzak, use webhooks rather tha
 2. Only `charge.completed` (Flutterwave) and `REQUEST.COMPLETED` (Tranzak) are processed; anything else is a 200 no-op.
 3. The payment is **re-read from the provider's API** (`GET /v3/transactions/:id/verify`; Tranzak `POST /auth/token` then
    `GET /xp021/v1/request/details`). Status, amount, currency and reference come from that answer, not from the webhook.
-   API unreachable means 500, so the provider retries.
+   API unreachable, or our own key refused, means 500, so the provider retries.
 4. Status must be `successful` / `SUCCESSFUL`. Failed or cancelled payments change nothing (a declined MoMo prompt is
    not a missed payment).
 5. Tenant comes from our reference `wab-<tenant uuid>-<suffix>` (`buildPaymentReference()`), used as Flutterwave `tx_ref`
@@ -52,7 +52,8 @@ one month:
   from the amount.
 - Active tenant pays early: the current period and its usage stay; `tenants.paid_through` moves one month later.
   Plan and quota switch to what was just paid for, immediately.
-- At period end, the hourly `wa_billing_rollover` pg_cron job opens the next period if `paid_through` covers it.
+- At period end, the first message (or the hourly `wa_billing_rollover` pg_cron job) opens the next period if
+  `paid_through` covers it.
   Otherwise AI replies stop at `billing_period_end` (as for every tenant), and 3 days later the tenant becomes
   `past_due` so the existing past-due notice can go out.
 - A tenant can pay with Flutterwave one month and Tranzak the next. Moving between a prepaid provider and
