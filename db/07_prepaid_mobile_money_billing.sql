@@ -216,8 +216,8 @@ COMMIT;
 -- ---------------------------------------------------------------- schedule (pg_cron)
 -- Nothing scheduled rollover before. Prepaid tenants need it to become past_due. Hourly, as wa_maintenance.
 -- Skip this block if pg_cron is not installed.
-SELECT cron.unschedule('wa_billing_rollover')
-WHERE EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'wa_billing_rollover');
+-- By job id: unschedule(name) only finds jobs owned by the current user, so a second run would fail.
+SELECT cron.unschedule(jobid) FROM cron.job WHERE jobname = 'wa_billing_rollover';
 
 SELECT cron.alter_job(
     job_id   => cron.schedule('wa_billing_rollover', '15 * * * *', 'SELECT public.rollover_tenant_billing_periods();'),
