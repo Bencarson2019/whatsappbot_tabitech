@@ -146,10 +146,9 @@ export function createPipeline({
 
   /**
    * Voice note -> text. A cheap dedupe check runs first so a redelivered webhook is not downloaded or billed twice
-   * (the INSERT ... ON CONFLICT later stays the real dedupe). The audio is held in memory only. Returns the event
-   * with textBody/metadata filled in, `audioFailed: true` when it could not be transcribed, or null to stop.
+   * (the INSERT ... ON CONFLICT later stays the real dedupe). Returns the transcribed event, or null to stop.
    */
-  async function transcribeAudioEvent(tenantId, evt) {
+  async function transcribeAudioEvent(tenantId, evt, fail) {
     try {
       const seen = await withTenant(runtimePool, tenantId, async (client) => (await client.query(
         `SELECT EXISTS (SELECT 1 FROM wa_messages WHERE tenant_id = $1::uuid AND wa_message_id = $2) AS seen`,
@@ -157,10 +156,17 @@ export function createPipeline({
       )).rows[0]?.seen);
       if (seen) return null;
     } catch (err) {
-      await recordDeadLetter(tenantId, evt, 'db_context', err);
+      await fail(tenantId, evt, 'db_context', err);
       return null;
     }
+    return transcribeEvent(tenantId, evt, fail);
+  }
 
+  /**
+   * Downloads and transcribes a voice note (held in memory only). Returns the event with textBody/metadata filled
+   * in, or with `audioFailed: true` after reporting the failed stage to `fail`. Also used by the retry worker.
+   */
+  async function transcribeEvent(tenantId, evt, fail = recordDeadLetter) {
     const metadata = { source: 'audio', voice: evt.media.voice === true, media_id: evt.media.id, mime_type: evt.media.mimeType };
     if (!transcriber) {
       return { ...evt, textBody: AUDIO_PLACEHOLDER, audioFailed: true, metadata: { ...metadata, transcription_failed: true, reason: 'transcriber_disabled' } };
@@ -182,21 +188,29 @@ export function createPipeline({
         metadata: { ...metadata, transcriber: transcriber.name, transcript_language: result.language ?? null }
       };
     } catch (err) {
-      await recordDeadLetter(tenantId, evt, stage, err);
+      await fail(tenantId, evt, stage, err);
       return { ...evt, textBody: AUDIO_PLACEHOLDER, audioFailed: true, metadata: { ...metadata, transcription_failed: true, failed_stage: stage } };
     }
   }
 
-  async function processEvent(inbound) {
-    const { rows } = await ingressPool.query(
-      'SELECT tenant_id, system_prompt FROM resolve_wa_tenant($1) LIMIT 1',
-      [inbound.phoneNumberId]
-    );
-    const tenant = rows[0];
+  /**
+   * Handles one inbound message end to end. Options (used by the retry worker): `tenant` skips the phone-number
+   * lookup, and `onDeadLetter(tenantId, evt, stage, err, contactId)` replaces the dead-letter insert.
+   */
+  async function processEvent(inbound, { tenant: knownTenant = null, onDeadLetter = recordDeadLetter } = {}) {
+    let tenant = knownTenant;
+    if (!tenant) {
+      const { rows } = await ingressPool.query(
+        'SELECT tenant_id, system_prompt FROM resolve_wa_tenant($1) LIMIT 1',
+        [inbound.phoneNumberId]
+      );
+      tenant = rows[0];
+    }
     if (!tenant?.tenant_id) return;
     const tenantId = tenant.tenant_id;
+    const fail = onDeadLetter;
 
-    const evt = inbound.kind === 'audio' ? await transcribeAudioEvent(tenantId, inbound) : inbound;
+    const evt = inbound.kind === 'audio' ? await transcribeAudioEvent(tenantId, inbound, fail) : inbound;
     if (!evt) return;
 
     let state;
@@ -224,22 +238,60 @@ export function createPipeline({
         const row = r.rows[0];
         if (!row || !row.is_new_message || row.should_pause_bot || evt.audioFailed) return { ...row, claude_messages: [] };
 
-        const hist = await client.query(
-          `SELECT role, content, metadata FROM (
-             SELECT m.id, m.role, m.content, m.metadata, m.created_at FROM wa_messages m
-             WHERE m.tenant_id = $1::uuid AND m.contact_id = $2::uuid
-             ORDER BY m.created_at DESC, m.id DESC LIMIT 12
-           ) sub ORDER BY created_at ASC, id ASC`,
-          [tenantId, row.contact_id]
-        );
-        return { ...row, claude_messages: toClaudeMessages(hist.rows) };
+        return { ...row, claude_messages: await loadClaudeHistory(client, tenantId, row.contact_id) };
       });
     } catch (err) {
-      await recordDeadLetter(tenantId, evt, 'db_context', err);
+      await fail(tenantId, evt, 'db_context', err);
       return;
     }
 
     if (!state?.is_new_message || state.should_pause_bot) return;
+    await deliverReply(tenant, evt, state.contact_id, state.claude_messages, fail);
+  }
+
+  /** Last 12 messages of a contact, oldest first, shaped for Claude. Runs on a client already in tenant context. */
+  async function loadClaudeHistory(client, tenantId, contactId) {
+    const hist = await client.query(
+      `SELECT role, content, metadata FROM (
+         SELECT m.id, m.role, m.content, m.metadata, m.created_at FROM wa_messages m
+         WHERE m.tenant_id = $1::uuid AND m.contact_id = $2::uuid
+         ORDER BY m.created_at DESC, m.id DESC LIMIT 12
+       ) sub ORDER BY created_at ASC, id ASC`,
+      [tenantId, contactId]
+    );
+    return toClaudeMessages(hist.rows);
+  }
+
+  /** Claude call. Returns the reply with [HANDOFF] stripped and whether a human handoff was requested. */
+  async function generateReply(systemPrompt, messages) {
+    const claudeRes = await fetchImpl('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'x-api-key': anthropicApiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: anthropicModel,
+        max_tokens: 600,
+        system: systemPrompt || DEFAULT_SYSTEM_PROMPT,
+        messages
+      }),
+      signal: AbortSignal.timeout(fetchTimeoutMs)
+    });
+    if (!claudeRes.ok) throw new Error(`Claude API returned ${claudeRes.status}`);
+    const data = await claudeRes.json();
+    const raw = (data.content ?? []).filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
+    return {
+      needsHandoff: /\[HANDOFF\]/i.test(raw),
+      cleanText: raw.replace(HANDOFF_RE, '').replace(/\s{3,}/g, '\n\n').trim() || FALLBACK_REPLY
+    };
+  }
+
+  /**
+   * Answers a stored user message: the "please send text" fallback for an untranscribable voice note, otherwise
+   * quota -> Claude -> WhatsApp -> save. Failures go to `fail`; a save_reply failure carries the delivered reply in
+   * the event (`evt.reply`) so it can be saved later without sending again. Returns 'replied', 'fallback_sent',
+   * 'no_history', 'no_quota' or 'failed'. Also used by the retry worker.
+   */
+  async function deliverReply(tenant, evt, contactId, claudeMessages, fail = recordDeadLetter) {
+    const tenantId = tenant.tenant_id;
 
     // Untranscribable voice note: ask for text. No Claude call, so no quota is consumed.
     if (evt.audioFailed) {
@@ -247,46 +299,33 @@ export function createPipeline({
       try {
         wamid = await sendWhatsAppText(tenantId, evt.phoneNumberId, evt.waId, audioFallbackReply);
       } catch (err) {
-        await recordDeadLetter(tenantId, evt, 'whatsapp_send', err, state.contact_id);
-        return;
+        await fail(tenantId, evt, 'whatsapp_send', err, contactId);
+        return 'failed';
       }
       try {
-        await saveAssistantReply(tenantId, state.contact_id, wamid, audioFallbackReply, false, { audio_fallback: true });
+        await saveAssistantReply(tenantId, contactId, wamid, audioFallbackReply, false, { audio_fallback: true });
       } catch (err) {
-        await recordDeadLetter(tenantId, evt, 'save_reply', err, state.contact_id);
+        const reply = { wamid, text: audioFallbackReply, handoff: false, metadata: { audio_fallback: true } };
+        await fail(tenantId, { ...evt, reply }, 'save_reply', err, contactId);
+        return 'failed';
       }
-      return;
+      return 'fallback_sent';
     }
 
-    if (!state.claude_messages?.length) return;
+    if (!claudeMessages?.length) return 'no_history';
 
     const quota = (await runtimePool.query('SELECT allowed FROM consume_tenant_ai_quota($1::uuid, 1)', [tenantId])).rows[0];
-    if (!quota?.allowed) return;
+    if (!quota?.allowed) return 'no_quota';
 
     // From here on a failure means the customer got no reply: refund the quota and record a dead letter.
     let cleanText;
     let needsHandoff;
     try {
-      const claudeRes = await fetchImpl('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: { 'x-api-key': anthropicApiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-        body: JSON.stringify({
-          model: anthropicModel,
-          max_tokens: 600,
-          system: tenant.system_prompt || DEFAULT_SYSTEM_PROMPT,
-          messages: state.claude_messages
-        }),
-        signal: AbortSignal.timeout(fetchTimeoutMs)
-      });
-      if (!claudeRes.ok) throw new Error(`Claude API returned ${claudeRes.status}`);
-      const data = await claudeRes.json();
-      const raw = (data.content ?? []).filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
-      needsHandoff = /\[HANDOFF\]/i.test(raw);
-      cleanText = raw.replace(HANDOFF_RE, '').replace(/\s{3,}/g, '\n\n').trim() || FALLBACK_REPLY;
+      ({ cleanText, needsHandoff } = await generateReply(tenant.system_prompt, claudeMessages));
     } catch (err) {
       await refundQuota(tenantId);
-      await recordDeadLetter(tenantId, evt, 'claude_call', err, state.contact_id);
-      return;
+      await fail(tenantId, evt, 'claude_call', err, contactId);
+      return 'failed';
     }
 
     let outboundWamid;
@@ -294,16 +333,20 @@ export function createPipeline({
       outboundWamid = await sendWhatsAppText(tenantId, evt.phoneNumberId, evt.waId, cleanText);
     } catch (err) {
       await refundQuota(tenantId);
-      await recordDeadLetter(tenantId, evt, 'whatsapp_send', err, state.contact_id);
-      return;
+      await fail(tenantId, evt, 'whatsapp_send', err, contactId);
+      return 'failed';
     }
 
     try {
-      await saveAssistantReply(tenantId, state.contact_id, outboundWamid, cleanText, needsHandoff);
+      await saveAssistantReply(tenantId, contactId, outboundWamid, cleanText, needsHandoff);
     } catch (err) {
-      // The reply was delivered, so the quota stays consumed; only the transcript/handoff write is lost.
-      await recordDeadLetter(tenantId, evt, 'save_reply', err, state.contact_id);
+      // The reply was delivered, so the quota stays consumed; only the transcript/handoff write is lost. The reply
+      // goes into the dead letter so the retry worker can save it without sending it again.
+      const reply = { wamid: outboundWamid, text: cleanText, handoff: needsHandoff, metadata: {} };
+      await fail(tenantId, { ...evt, reply }, 'save_reply', err, contactId);
+      return 'failed';
     }
+    return 'replied';
   }
 
   async function processStatus(status) {
@@ -321,5 +364,14 @@ export function createPipeline({
     );
   }
 
-  return { processEvent, processStatus };
+  return {
+    processEvent,
+    processStatus,
+    // Building blocks reused by the dead-letter retry worker (ingress/lib/dlq-retry.js).
+    transcribeEvent,
+    deliverReply,
+    loadClaudeHistory,
+    saveAssistantReply,
+    recordDeadLetter
+  };
 }
