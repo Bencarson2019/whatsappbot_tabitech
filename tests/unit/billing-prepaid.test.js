@@ -22,7 +22,8 @@ const env = {
   TRANZAK_APP_ID: TZ_APP,
   TRANZAK_APP_KEY: 'app-key',
   TRANZAK_API_BASE: 'https://tz.test',
-  BILLING_PLAN_MAP: JSON.stringify({ 'XAF:15000': 'starter', 'XAF:40000': 'growth' })
+  BILLING_PLAN_MAP: JSON.stringify({ 'XAF:15000': 'starter', 'XAF:40000': 'growth' }),
+  BILLING_YEARLY_PRICES: JSON.stringify({ starter: 165000 })
 };
 
 // ---------------------------------------------------------------- fakes
@@ -51,7 +52,7 @@ async function fakeFetch(url, init = {}) {
 const pool = {
   async query(sql, params) {
     dbCalls.push(params);
-    return { rows: [{ applied: true, reason: 'applied', plan_code: params[7] }] };
+    return { rows: [{ applied: true, reason: 'applied', plan_code: params[5] }] };
   }
 };
 
@@ -136,10 +137,17 @@ describe('POST /webhooks/billing/flutterwave', () => {
     assert.equal(r.status, 200);
     assert.equal(calls[0].url, 'https://flw.test/v3/transactions/285959875/verify');
     assert.equal(calls[0].init.headers.Authorization, 'Bearer FLWSECK_TEST-x');
-    const [provider, eventId, eventType, action, tenant, subId, ts, plan, quota] = dbCalls[0];
-    assert.deepEqual([provider, eventId, eventType, action, tenant, subId, plan, quota],
-      ['flutterwave', 'tx:285959875', 'charge.completed', 'renew', TENANT, null, 'starter', 1000]);
+    const [provider, eventId, eventType, tenant, ts, plan, quota, months, prices] = dbCalls[0];
+    assert.deepEqual([provider, eventId, eventType, tenant, plan, quota, months],
+      ['flutterwave', 'tx:285959875', 'charge.completed', TENANT, 'starter', 1000, 1]);
+    assert.deepEqual(JSON.parse(prices), { starter: 15000, growth: 40000 });
     assert.equal(ts, '2026-12-20T10:00:00.000Z');
+  });
+
+  test('the yearly amount buys 12 months of the same monthly quota', async () => {
+    flwTx.amount = 165000;
+    await post('flutterwave', flwBody(), { 'verif-hash': FLW_HASH });
+    assert.deepEqual(dbCalls[0].slice(5, 8), ['starter', 1000, 12]);
   });
 
   test('valid v4 HMAC signature is accepted', async () => {
@@ -193,8 +201,8 @@ describe('POST /webhooks/billing/tranzak', () => {
     assert.match(calls[1].url, /\/xp021\/v1\/request\/details\?requestId=REQ2612201234$/);
     assert.equal(calls[1].init.headers.Authorization, 'Bearer tok');
     const p = dbCalls[0];
-    assert.deepEqual([p[0], p[1], p[3], p[4], p[7], p[8]], ['tranzak', 'req:REQ2612201234', 'renew', TENANT, 'growth', 3500]);
-    assert.equal(p[6], '2026-12-20T10:05:00.000Z');
+    assert.deepEqual([p[0], p[1], p[3], p[5], p[6], p[7]], ['tranzak', 'req:REQ2612201234', TENANT, 'growth', 3500, 1]);
+    assert.equal(p[4], '2026-12-20T10:05:00.000Z');
   });
 
   test('token is cached across webhooks', async () => {

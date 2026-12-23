@@ -5,6 +5,7 @@ import {
   PREPAID_PROVIDERS, TransientError, createFlutterwaveClient, createTranzakClient, resolvePrepaidPayment,
   verifyFlutterwave, verifyTranzak
 } from './billing-prepaid.js';
+import { matchOffer, parseYearlyPrices, planPrices } from './lib/prices.js';
 
 const STRIPE_TOLERANCE_SECONDS = 300;
 
@@ -101,9 +102,11 @@ function extract(provider, payload) {
  *                optional TRANZAK_API_BASE (https://sandbox.dsapi.tranzak.me for sandbox)
  *   BILLING_PLAN_MAP = JSON {"<price or plan id>" | "<CURRENCY>:<amount>": "starter|growth|pro"}
  *     Subscription providers map their price/plan id; prepaid providers map the exact amount paid, e.g. "XAF:15000".
+ *   BILLING_YEARLY_PRICES = JSON {"starter": <amount for 12 months>, ...} in BILLING_CURRENCY (default XAF), prepaid only.
+ *     Optional: without it no yearly plan is offered.
  */
 export function registerBillingWebhook(app, pool, { env = process.env, fetchImpl = fetch } = {}) {
-  // Returns { enabled, clients, planMap, quotas } for the checkout and notice sender.
+  // Returns { enabled, clients, planMap, monthPrices, yearlyPrices, quotas } for the checkout and notice sender.
   const secrets = {
     stripe: env.STRIPE_WEBHOOK_SECRET,
     paystack: env.PAYSTACK_WEBHOOK_SECRET,
@@ -132,6 +135,10 @@ export function registerBillingWebhook(app, pool, { env = process.env, fetchImpl
   if (PREPAID_PROVIDERS.some((p) => secrets[p]) && !Object.keys(planMap).some((k) => /^[A-Z]{3}:\d/.test(k))) {
     console.warn('billing: Flutterwave/Tranzak enabled but BILLING_PLAN_MAP has no "<CURRENCY>:<amount>" keys; payments will be ignored');
   }
+
+  const currency = (env.BILLING_CURRENCY || 'XAF').toUpperCase();
+  const monthPrices = planPrices(planMap, currency);
+  const yearlyPrices = parseYearlyPrices(env.BILLING_YEARLY_PRICES, monthPrices);
 
   const limiter = createRateLimiter({ windowMs: 60_000, max: 300, name: 'billing' });
 
@@ -193,15 +200,19 @@ export function registerBillingWebhook(app, pool, { env = process.env, fetchImpl
       }
       if (!evt.tenantId) return res.status(200).json({ ignored: true, reason: 'no_tenant' });
 
-      const planCode = evt.priceRef ? planMap[evt.priceRef] ?? null : null;
-      const quota = planCode ? PLAN_QUOTAS[planCode] ?? null : null;
-      if (!planCode || quota == null) {
+      const offer = matchOffer(evt.priceRef, evt.reference, { planMap, yearlyPrices, currency });
+      const quota = PLAN_QUOTAS[offer.plan] ?? null;
+      if (quota == null) {
         // Paid, but not an amount we sell: needs a human (refund or manual credit), never a silent renewal.
         console.warn('billing: prepaid amount matches no plan', { provider, eventId: evt.eventId, tenantId: evt.tenantId, priceRef: evt.priceRef });
-        return res.status(200).json({ ignored: true, reason: 'unknown_amount' });
+        return res.status(200).json({ ignored: true, reason: offer.problem ?? 'unknown_amount' });
       }
       try {
-        const { rows } = await transition(provider, evt, 'renew', planCode, quota, payloadHash);
+        const { rows } = await pool.query(
+          'SELECT * FROM apply_prepaid_payment($1,$2,$3,$4::uuid,$5::timestamptz,$6,$7::int,$8::int,$9::jsonb,$10)',
+          [provider, evt.eventId, evt.eventType, evt.tenantId, evt.eventTs ?? new Date().toISOString(), offer.plan, quota,
+            offer.months, JSON.stringify(monthPrices), payloadHash]
+        );
         return res.status(200).json(rows[0] ?? { ok: true });
       } catch (err) {
         console.error('billing transition failed', { provider, eventId: evt.eventId, error: err.message });
@@ -234,5 +245,5 @@ export function registerBillingWebhook(app, pool, { env = process.env, fetchImpl
   });
 
   // Shared with the "Pay now" checkout and the billing-notice sender.
-  return { enabled, clients, planMap, quotas: PLAN_QUOTAS };
+  return { enabled, clients, planMap, monthPrices, yearlyPrices, quotas: PLAN_QUOTAS };
 }

@@ -8,11 +8,12 @@
 </head>
 <body>
   <h1>Record a cash or bank payment</h1>
-  <p>Adds one month to the client. The same receipt number is only counted once.</p>
+  <p>Adds one month or one year to the client. The same receipt number is only counted once.</p>
   <form id="payment-form" autocomplete="off">
     <input name="admin_token" type="password" required autocomplete="off" placeholder="Bearer token"/>
     <input name="tenant_id" required placeholder="Tenant UUID"/>
     <select name="plan_code" required><option value="" selected disabled>Plan paid for</option><option value="starter">Starter</option><option value="growth">Growth</option><option value="pro">Pro</option></select>
+    <select name="months" required><option value="" selected disabled>Time paid for</option><option value="1">1 month</option><option value="12">12 months (yearly plan)</option></select>
     <input name="reference" required minlength="3" maxlength="80" placeholder="Receipt or transfer number"/>
     <button type="submit">Record payment</button>
   </form>

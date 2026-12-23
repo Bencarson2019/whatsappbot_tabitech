@@ -175,7 +175,7 @@ test('pay pages allow the redirect to the payment provider, and errors are in bo
   const pool = fakePool(() => [{ tenant_id: TENANT, business_name: 'A', plan_code: 'starter', billing_language: 'fr' }]);
   let links;
   await serve((app) => {
-    links = registerCheckoutRoutes(app, pool, { enabled: ['tranzak'], clients: { tranzak: {} }, planMap: { 'XAF:12500': 'starter' } },
+    links = registerCheckoutRoutes(app, pool, { enabled: ['tranzak'], clients: { tranzak: {} }, planMap: { 'XAF:10000': 'starter' } },
       { env: { PAY_LINK_SECRET: 'x'.repeat(32), PUBLIC_BASE_URL: 'https://a.test' } });
   }, async (base) => {
     const ok = await fetch(`${base}/pay/${links.makeLink(TENANT, 'starter').token}`);
@@ -187,7 +187,7 @@ test('pay pages allow the redirect to the payment provider, and errors are in bo
 
 test('manual payment: needs the token, a plan and a reference; duplicates are 409', async () => {
   let reply = { applied: true, subscription_status: 'active', plan_code: 'starter' };
-  const pool = fakePool((sql) => (sql.includes('apply_billing_transition') ? [reply] : [{ paid_through: '2027-01-23' }]));
+  const pool = fakePool((sql) => (sql.includes('apply_prepaid_payment') ? [reply] : []));
   await serve((app) => registerManualPaymentRoute(app, pool, { getToken: () => 'tok' }), async (base) => {
     const post = (body, auth = 'Bearer tok') => fetch(`${base}/api/admin/tenants/${TENANT}/manual-payment`, {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: auth }, body: JSON.stringify(body)
@@ -195,8 +195,12 @@ test('manual payment: needs the token, a plan and a reference; duplicates are 40
     assert.equal((await post({ plan_code: 'starter', reference: 'R-1' }, 'Bearer no')).status, 401);
     assert.equal((await post({ plan_code: 'constructor', reference: 'R-1' })).status, 400);
     assert.equal((await post({ plan_code: 'starter' })).status, 400);
+    assert.equal((await post({ plan_code: 'starter', reference: 'R-1', months: 6 })).status, 400);
     assert.equal(pool.log.length, 0);
     assert.equal((await post({ plan_code: 'starter', reference: 'Reçu 42' })).status, 200);
+    assert.equal(pool.log[0].params[4], 1);
+    await post({ plan_code: 'starter', reference: 'Reçu 43', months: 12 });
+    assert.equal(pool.log[1].params[4], 12);
     assert.equal(pool.log[0].params[0], `${TENANT}:reçu 42`);
     reply = { applied: false, reason: 'duplicate_event' };
     assert.equal((await post({ plan_code: 'starter', reference: 'Reçu 42' })).status, 409);

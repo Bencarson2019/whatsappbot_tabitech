@@ -10,3 +10,8 @@ button { width: 100%; padding: .9rem 1rem; font-size: 1rem; border: 0; border-ra
 button:hover { background: #0e743d; }
 form + form button { background: #f5a623; color: #1d2330; }
 form + form button:hover { background: #e0951a; }
+.option { border: 1px solid #dfe3ea; border-radius: 10px; padding: 1rem 1rem .25rem; margin: 0 0 1rem; }
+.option h2 { font-size: 1rem; margin: 0; color: #5a6272; }
+.price { font-size: 1.35rem; font-weight: 700; margin: .2rem 0 .75rem; }
+.price span { font-size: .9rem; font-weight: 400; color: #5a6272; }
+.note { font-size: .9rem; margin: 0 0 .6rem; }

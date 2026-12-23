@@ -1,16 +1,17 @@
 # Flutterwave and Tranzak (Cameroon / CEMAC, XAF)
 
-Endpoints: `POST /webhooks/billing/flutterwave` and `POST /webhooks/billing/tranzak`. Run `db/07_prepaid_mobile_money_billing.sql` first.
+Endpoints: `POST /webhooks/billing/flutterwave` and `POST /webhooks/billing/tranzak`. Run `db/07_prepaid_mobile_money_billing.sql`, `db/14_billing_fixes.sql` and `db/20_yearly_plans.sql` first.
 
 ## Placeholders to decide
 
-The prices were set on 22 Dec 2026. The other two are still working defaults:
+The prices were set on 23 Dec 2026. The others are still working defaults:
 
 | Placeholder | Current value | Where to change it |
 |---|---|---|
-| XAF price per plan | starter 12,500, growth 35,000, pro 120,000 | `BILLING_PLAN_MAP` env var (no code change) |
+| XAF price per plan | starter 10,000, growth 25,000, pro 90,000 | `BILLING_PLAN_MAP` env var (no code change) |
 | Grace before `past_due` | 3 days | `c_grace` in `db/14_billing_fixes.sql`, re-run that file |
-| Early payment for another plan | switches plan and quota immediately | `apply_billing_transition` in `db/14` (alternative: apply at next period) |
+| Yearly price per plan | starter 110,000, growth 275,000, pro 990,000 (pay 11 months, get 12) | `BILLING_YEARLY_PRICES` env var (no code change) |
+| Early payment for another plan | new plan at once; time left is converted at the monthly prices | `apply_prepaid_payment` in `db/20` |
 
 ## Setup
 
@@ -21,7 +22,8 @@ The prices were set on 22 Dec 2026. The other two are still working defaults:
 | `TRANZAK_WEBHOOK_AUTH_KEY` | Auth key set on the Tranzak webhook in the developer portal |
 | `TRANZAK_APP_ID`, `TRANZAK_APP_KEY` | Tranzak developer portal app credentials |
 | `TRANZAK_API_BASE` | Leave unset for live; `https://sandbox.dsapi.tranzak.me` for sandbox |
-| `BILLING_PLAN_MAP` | Add one key per price you sell, `"<CURRENCY>:<amount>"`. Current prices: `{"XAF:12500":"starter","XAF:35000":"growth","XAF:120000":"pro"}` |
+| `BILLING_PLAN_MAP` | Add one key per price you sell, `"<CURRENCY>:<amount>"`. Current prices: `{"XAF:10000":"starter","XAF:25000":"growth","XAF:90000":"pro"}` |
+| `BILLING_YEARLY_PRICES` | Optional. Amount for 12 months per plan, e.g. `{"starter":110000,"growth":275000,"pro":990000}`. Must be above the monthly price and at most 12 times it, or the server refuses to start. Unset: monthly only. |
 
 Register the webhook URL in each dashboard. For Tranzak, use webhooks rather than `callbackUrl` on the payment request (their docs say not to combine them).
 
@@ -45,19 +47,33 @@ Register the webhook URL in each dashboard. For Tranzak, use webhooks rather tha
 ## How renewal works (no subscriptions)
 
 Mobile money payments are one-off, so the provider never tells us a month went unpaid. Each successful payment buys
-one month:
+one month, or 12 months at the yearly price:
 
 - Free trial: 14 days, one AI-reply quota for the whole trial. See [free-trial.md](free-trial.md).
 - Trial, lapsed, `past_due` or `canceled` tenant pays: a new one-month period starts now, usage resets, plan is set
   from the amount.
-- Active tenant pays early: the current period and its usage stay; `tenants.paid_through` moves one month later.
-  Plan and quota switch to what was just paid for, immediately.
+- Active tenant pays early: the current period and its usage stay; `tenants.paid_through` moves one month (or
+  12 months) later.
+- Active tenant pays for **another plan**: the new plan starts at once with a full quota, and the time left on the old
+  plan is converted at the monthly prices (90 days of Starter become 10 days of Pro).
 - At period end, the first message (or the hourly `wa_billing_rollover` pg_cron job) opens the next period if
   `paid_through` covers it.
   Otherwise AI replies stop at `billing_period_end` (as for every tenant), and 3 days later the tenant becomes
   `past_due` so the existing past-due notice can go out.
 - A tenant can pay with Flutterwave one month and Tranzak the next. Moving between a prepaid provider and
   Stripe/Paystack is still a `subscription_mismatch` and needs a manual change.
+
+## Yearly plans
+
+- The pay page shows the month and the year side by side when the plan has a price in `BILLING_YEARLY_PRICES`.
+- A year is 12 monthly periods: the AI reply quota refreshes every month and unused replies are not carried over.
+- The renewal reminder goes out 3 days before the whole year ends. It quotes the monthly price; its link offers both.
+- A year of one plan may cost the same as a month of another. The payment reference then says which one was chosen on
+  the pay page. Without that, the payment is logged as `ambiguous_amount` and must be recorded by hand.
+- Mobile Money operators limit a single payment by account level. Published figures for Cameroon differ (about 500,000 to
+  1,000,000 XAF) and we found none from Tranzak or Flutterwave, so ask them. Above 500,000 XAF the page suggests a card
+  or contacting you; a bank transfer or a payment in parts is recorded on `/manual-payment` as 12 months.
+- Stripe and Paystack plans stay monthly: a yearly Stripe price would give one month's quota for the whole year.
 
 ## Payment links and reminders
 

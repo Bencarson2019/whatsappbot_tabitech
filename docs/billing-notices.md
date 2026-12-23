@@ -7,7 +7,7 @@ Builds on `docs/billing-mobile-money.md`. Run `db/08_billing_notices.sql` after 
 1. **Renewal reminder**, 3 days before their paid month ends (Flutterwave / Tranzak clients only):
    a WhatsApp template from your platform number with a **Payer / Pay now** button.
 2. **Past-due notice** once their account is `past_due` (unpaid month, or free trial over), again every 72 hours while it stays unpaid (same button).
-3. The button opens `https://<your domain>/pay/<token>`: business name, plan, amount in XAF, and one button per
+3. The button opens `https://<your domain>/pay/<token>`: business name, plan, amount in XAF (for one month and, if you sell it, for 12 months), and one button per
    payment method: **Mobile Money (MTN / Orange)** through Tranzak, and **card or Mobile Money** through Flutterwave
    (shown only when the client has a billing email, because Flutterwave requires one). Pressing it creates the
    payment at that moment and sends the client to the provider's page. After paying they land on `/pay/done`.
@@ -30,7 +30,7 @@ starts a payment; it shows nothing private.
 | `BILLING_TEMPLATE_RENEWAL`, `BILLING_TEMPLATE_PAST_DUE` | Optional template names, defaults below |
 
 Without `PAY_LINK_SECRET` + `PUBLIC_BASE_URL` the pay pages are off; without `BILLING_NOTICE_PHONE_NUMBER_ID`
-no notices are sent. Prices come from `BILLING_PLAN_MAP` (`"XAF:12500": "starter"` gives starter = 12 500 XAF).
+no notices are sent. Prices come from `BILLING_PLAN_MAP` (`"XAF:10000": "starter"` gives starter = 10 000 XAF) and `BILLING_YEARLY_PRICES`.
 
 Per client (onboarding form or `POST /api/admin/tenants/onboard`): `billing_contact_wa_id` (owner's WhatsApp,
 e.g. `2376XXXXXXXX`), `billing_email` (optional, enables Flutterwave), `billing_language` (`fr` default, or `en`).
@@ -48,7 +48,7 @@ Meta must approve them before anything is sent. The wording is a placeholder; ke
 - fr: `Bonjour {{1}}, votre assistant WhatsApp est payé jusqu'au {{2}}. Pour continuer sans interruption, renouvelez maintenant : {{3}} pour un mois.` Button text: `Payer maintenant`
 - en: `Hello {{1}}, your WhatsApp assistant is paid until {{2}}. To keep it running without interruption, renew now: {{3}} for one month.` Button text: `Pay now`
 
-Body variables: {{1}} business name, {{2}} date (e.g. `15 janvier 2027`), {{3}} amount (e.g. `12 500 XAF`).
+Body variables: {{1}} business name, {{2}} date (e.g. `15 janvier 2027`), {{3}} amount (e.g. `10 000 XAF`).
 
 **`billing_paused_notice`**, same button
 

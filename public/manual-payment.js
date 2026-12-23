@@ -5,14 +5,14 @@ const out = document.getElementById('out');
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
-  const { admin_token: token, tenant_id: tenantId, plan_code, reference } = Object.fromEntries(new FormData(form));
+  const { admin_token: token, tenant_id: tenantId, plan_code, months, reference } = Object.fromEntries(new FormData(form));
   statusEl.textContent = 'Recording...';
   out.textContent = '';
   try {
     const res = await fetch(`/api/admin/tenants/${encodeURIComponent(tenantId.trim())}/manual-payment`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ plan_code, reference })
+      body: JSON.stringify({ plan_code, months: Number(months), reference })
     });
     const body = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
     statusEl.textContent = res.ok ? 'Recorded.' : body.reason === 'duplicate_event' ? 'This receipt was already recorded.' : `Failed (HTTP ${res.status}).`;
