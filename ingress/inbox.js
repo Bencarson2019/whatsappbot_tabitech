@@ -4,6 +4,7 @@ import { UUID_RE, createFailureLock, createRateLimiter, logSecurityEvent, requir
 import { INBOUND_TYPES, MAX_FILE_BYTES, cleanFileName, inspectUpload, serveFile } from './lib/inbox-files.js';
 import { registerInboxTools } from './inbox-tools.js';
 import { registerCampaignRoutes } from './campaigns.js';
+import { registerConnectRoutes } from './connect-whatsapp.js';
 import {
   MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, clearSessionCookie, hashPassword, hashToken, newToken, readLanguage, readSessionToken,
   setLanguageCookie, setSessionCookie, verifyPassword
@@ -76,11 +77,12 @@ async function insertStaff(client, tenantId, { email, displayName, role }) {
  * the request, and every query runs under that tenant's RLS context.
  * sendWhatsAppFile and fetchWhatsAppFile (ingress/pipeline.js) send and open photos and documents.
  * campaigns: options for registerCampaignRoutes; without it the campaign routes do not exist.
+ * connect: options for registerConnectRoutes (linking a WhatsApp number); without it those routes do not exist.
  * maxStoredBytes: files kept per client; past it, files still open but are no longer saved.
  * mailer (ingress/lib/mailer.js) sends password reset codes; without it "Forgot password" is off.
  */
 export function registerInboxRoutes(app, runtimePool, {
-  sendWhatsAppText, sendWhatsAppFile, fetchWhatsAppFile, mailer = null, maxStoredBytes = 1024 ** 3, campaigns = null
+  sendWhatsAppText, sendWhatsAppFile, fetchWhatsAppFile, mailer = null, maxStoredBytes = 1024 ** 3, campaigns = null, connect = null
 }) {
   const ipLimiter = createRateLimiter({ windowMs: 60_000, max: 1200, name: 'inbox-ip' });
   const loginIpLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: 60, name: 'inbox-login-ip' });
@@ -117,6 +119,7 @@ export function registerInboxRoutes(app, runtimePool, {
   };
   const staff = [session, userLimiter];
   const managers = [...staff, (req, res, next) => (req.staff.role === 'agent' ? res.status(403).json({ error: 'forbidden' }) : next())];
+  const owner = [...staff, (req, res, next) => (req.staff.role === 'owner' ? next() : res.status(403).json({ error: 'forbidden' }))];
   const idParam = (req, res, next) => (UUID_RE.test(req.params.id) ? next() : res.status(404).json({ error: 'not_found' }));
   const inTenant = (req, fn) => withTenant(runtimePool, req.staff.tenant_id, fn);
 
@@ -206,11 +209,14 @@ export function registerInboxRoutes(app, runtimePool, {
     res.json({ ok: true });
   }));
 
-  router.get('/me', ...staff, (req, res) => {
+  router.get('/me', ...staff, handle(async (req, res) => {
     const { user_id: id, display_name, email, role, language, business_name } = req.staff;
+    // Only the owner can connect a number, so only the owner is told that it is missing.
+    const needsNumber = Boolean(connect) && role === 'owner' &&
+      !(await inTenant(req, (client) => client.query('SELECT 1 FROM current_tenant_phone_numbers() LIMIT 1'))).rows.length;
     if (language) setLanguageCookie(res, language);
-    res.json({ id, display_name, email, role, language, business_name });
-  });
+    res.json({ id, display_name, email, role, language, business_name, needs_number: needsNumber });
+  }));
 
   router.post('/me/language', ...staff, json, handle(async (req, res) => {
     const language = req.body?.language;
@@ -346,9 +352,10 @@ export function registerInboxRoutes(app, runtimePool, {
     return res.json({ conversation });
   }));
 
-  const helpers = { staff, managers, idParam, handle, inTenant, audit };
+  const helpers = { staff, managers, owner, idParam, handle, inTenant, audit };
   registerInboxTools(router, helpers);
   if (campaigns) registerCampaignRoutes(router, helpers, campaigns);
+  if (connect) registerConnectRoutes(router, helpers, connect);
 
   // ---------------------------------------------------------------- staff reply
   /**

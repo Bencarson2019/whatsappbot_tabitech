@@ -18,6 +18,8 @@ Check the email address before you create the login: whoever controls that mailb
 | Manager | All of this client's | Agents only | Create and delete |
 | Agent | All of this client's | None | Use |
 
+The owner also connects the client's WhatsApp number (**Settings > WhatsApp number**, see `docs/connect-whatsapp.md`).
+
 Switching a login off signs that person out at once.
 
 ## How a conversation moves

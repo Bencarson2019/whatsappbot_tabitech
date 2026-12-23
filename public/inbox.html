@@ -59,6 +59,7 @@
     <p id="offline" class="offline" role="status" data-t="offline" hidden></p>
 
     <section id="list-pane" class="list-pane">
+      <a id="needs-number" class="banner" href="/connect" data-t="needsNumber" hidden></a>
       <input id="search" type="search" maxlength="80" autocomplete="off"/>
       <div id="filters" class="filters" role="group">
         <button type="button" data-filter="all" aria-pressed="true"><span data-t="all"></span></button>
@@ -109,6 +110,7 @@
   <dialog id="staff" class="staff">
     <header><h2 data-t="settings"></h2><button id="close-staff" class="link" type="button" data-t="close"></button></header>
     <p id="staff-error" class="error" role="alert"></p>
+    <a id="open-connect" class="link" href="/connect" data-t="connectWhatsApp" hidden></a>
     <details name="settings" open><summary data-t="team"></summary>
     <ul id="staff-list"></ul>
     <form id="staff-form">

@@ -31,7 +31,9 @@ export function registerOnboardingRoute(app, adminPool, { limiter = createRateLi
       if (phoneNumberId && displayPhone && phoneNumberId.replace(/\D/g, '') === displayPhone.replace(/\D/g, '')) {
         return res.status(400).json({ error: 'phone_number_id must be the ID Meta shows under API Setup, not the phone number' });
       }
-      if (!businessName || !phoneNumberId || !displayPhone || !systemPrompt ||
+      // Without a number, the client's owner connects it on /connect. One of the two without the other is a mistake.
+      const noNumber = [body.phone_number_id, body.display_phone_number].every((v) => v == null || v === '');
+      if (!businessName || (!noNumber && (!phoneNumberId || !displayPhone)) || !systemPrompt ||
           !Object.hasOwn(PLAN_QUOTAS, planCode) || !ONBOARD_STATUSES.includes(status) ||
           (billingWaId !== null && !/^[1-9][0-9]{7,14}$/.test(billingWaId)) ||
           (body.billing_email != null && body.billing_email !== '' && (!billingEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(billingEmail))) ||
@@ -53,13 +55,17 @@ export function registerOnboardingRoute(app, adminPool, { limiter = createRateLi
                      trial_ends_at`,
           [businessName, planCode, status, systemPrompt, PLAN_QUOTAS[planCode], billingWaId, billingEmail, billingLanguage]
         )).rows[0];
-        const phone = (await client.query(
+        const phone = noNumber ? null : (await client.query(
           `INSERT INTO wa_phone_numbers (tenant_id, phone_number_id, display_phone_number, is_active)
            VALUES ($1::uuid,$2,$3,TRUE) RETURNING id, tenant_id, phone_number_id, display_phone_number, is_active`,
           [tenant.id, phoneNumberId, displayPhone]
         )).rows[0];
         await client.query('COMMIT');
 
+        if (!phone) {
+          console.info(JSON.stringify({ audit: 'tenant_onboarded', tenant_id: tenant.id, phone_number_id: null, ip: req.ip }));
+          return res.status(201).json({ tenant, phone: null, next_step: 'Create the owner login on /portal; the owner then connects the number on /connect' });
+        }
         // Smoke check after commit; only booleans are returned so no tenant data (e.g. system_prompt) leaks.
         const route = (await adminPool.query('SELECT tenant_id, has_quota FROM resolve_wa_tenant($1) LIMIT 1', [phone.phone_number_id])
           .catch((err) => { console.error('onboarding smoke check failed', err.message); return { rows: [] }; })).rows[0];
