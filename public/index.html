@@ -5,15 +5,65 @@
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
   <meta name="description" content="Assistant WhatsApp pour votre entreprise, en français et en anglais. / WhatsApp assistant for your business, in French and English."/>
   <link rel="icon" href="data:,"/>
+  <link rel="stylesheet" href="/site.css"/>
+  <script type="module" src="/site.js"></script>
   <title>WA Desk AI</title>
 </head>
 <body>
+  <header class="site-head">
+    <a class="brand" href="/">WA Desk AI</a>
+    <nav>
+      <details id="menu">
+        <summary><span lang="fr">Cas d’usage</span><span lang="en">Use cases</span></summary>
+        <ul id="menu-list"></ul>
+      </details>
+      <a href="/demo"><span lang="fr">Démo</span><span lang="en">Demo</span></a>
+      <a href="/help"><span lang="fr">Aide</span><span lang="en">Help</span></a>
+      <a href="/inbox"><span lang="fr">Connexion</span><span lang="en">Log in</span></a>
+    </nav>
+    <button type="button" id="lang"><span lang="fr">English</span><span lang="en">Français</span></button>
+  </header>
   <main>
-    <h1>WA Desk AI</h1>
-    <p>L’assistant WhatsApp qui répond à vos clients en français et en anglais.</p>
-    <p lang="en">The WhatsApp assistant that answers your customers in French and English.</p>
-    <p><a href="/inbox">Boîte de réception / Inbox</a></p>
-    <p lang="en">Staff: <a href="/onboarding">Onboard</a> | <a href="/portal">Portal</a> | <a href="/manual-payment">Record a cash payment</a></p>
+    <section class="band hero">
+      <div>
+        <h1><span lang="fr">Vos clients écrivent le soir. Votre WhatsApp leur répond.</span><span lang="en">Customers write at night. Your WhatsApp answers them.</span></h1>
+        <p class="lead"><span lang="fr">WA Desk AI répond aux questions de vos clients en français et en anglais, avec les informations de votre entreprise, puis passe la main à votre équipe.</span><span lang="en">WA Desk AI answers your customers’ questions in French and English, using your own business information, then hands over to your team.</span></p>
+        <p class="actions"><a class="cta" href="/demo"><span lang="fr">Voir la démo</span><span lang="en">See the demo</span></a><a class="ghost" lang="fr" href="https://wa.me/237675611846?text=Bonjour%2C%20je%20voudrais%20essayer%20WA%20Desk%20AI%20pour%20mon%20entreprise.">Essayer 14 jours</a><a class="ghost" lang="en" href="https://wa.me/237675611846?text=Hello%2C%20I%20would%20like%20to%20try%20WA%20Desk%20AI%20for%20my%20business.">Try it for 14 days</a></p>
+      </div>
+      <div class="play">
+      <div class="phone">
+        <div class="phone-head"><strong id="who"></strong><span lang="fr">Assistant automatique et équipe</span><span lang="en">Automatic assistant and team</span></div>
+        <ol class="chat" id="chat" tabindex="0"></ol>
+      </div>
+      <p class="small"><span lang="fr">Conversation d’exemple. Les noms et les prix sont inventés.</span><span lang="en">Sample conversation. Names and prices are made up.</span></p>
+      </div>
+    </section>
+    <section class="band" id="use-cases">
+      <h2><span lang="fr">Quel est votre métier ?</span><span lang="en">What is your business?</span></h2>
+      <p class="lead"><span lang="fr">Choisissez-en un pour voir une conversation d’exemple.</span><span lang="en">Choose one to see a sample conversation.</span></p>
+      <ul class="cases" id="cases"></ul>
+    </section>
+    <section class="band how">
+      <h2><span lang="fr">L’assistant commence, votre équipe conclut</span><span lang="en">The assistant starts, your team finishes</span></h2>
+      <ol class="steps">
+        <li><h3><span lang="fr">Le client écrit</span><span lang="en">The customer writes</span></h3><p><span lang="fr">Par texte ou par note vocale, à toute heure, sur votre numéro WhatsApp.</span><span lang="en">By text or voice note, at any hour, on your WhatsApp number.</span></p></li>
+        <li><h3><span lang="fr">L’assistant répond</span><span lang="en">The assistant answers</span></h3><p><span lang="fr">Prix, horaires, livraison, documents : il utilise ce que vous lui avez donné, dans la langue du client.</span><span lang="en">Prices, hours, delivery, documents: it uses what you gave it, in the customer’s language.</span></p></li>
+        <li><h3><span lang="fr">Votre équipe prend la suite</span><span lang="en">Your team takes over</span></h3><p><span lang="fr">Pour confirmer, vendre ou régler un problème. La conversation arrive dans votre boîte de réception, sur téléphone ou ordinateur.</span><span lang="en">To confirm, sell or solve a problem. The conversation arrives in your inbox, on phone or computer.</span></p></li>
+      </ol>
+    </section>
   </main>
+  <section class="band call">
+    <h2><span lang="fr">Essayez-le avec vos propres réponses</span><span lang="en">Try it with your own answers</span></h2>
+    <p><span lang="fr">Écrivez-nous sur WhatsApp. Nous préparons l’assistant avec vos prix, vos horaires et vos questions fréquentes.</span><span lang="en">Write to us on WhatsApp. We prepare the assistant with your prices, your hours and your frequent questions.</span></p>
+    <p class="actions"><a class="cta" lang="fr" href="https://wa.me/237675611846?text=Bonjour%2C%20je%20voudrais%20essayer%20WA%20Desk%20AI%20pour%20mon%20entreprise.">Essayer 14 jours</a><a class="cta" lang="en" href="https://wa.me/237675611846?text=Hello%2C%20I%20would%20like%20to%20try%20WA%20Desk%20AI%20for%20my%20business.">Try it for 14 days</a></p>
+    <p class="small"><span lang="fr">L’essai de 14 jours couvre l’abonnement. L’installation et les frais de message de Meta sont à part.</span><span lang="en">The 14-day trial covers the subscription. Setup and Meta’s message fees are separate.</span></p>
+  </section>
+  <footer class="site-foot">
+    <p><strong>WA Desk AI</strong> <span lang="fr">par</span><span lang="en">by</span> <a href="https://tabitech.org">Tabitech</a></p>
+    <p>WhatsApp <a href="https://wa.me/237675611846">+237 675 611 846</a>, <a href="mailto:william@tabitech.org">william@tabitech.org</a>, <span lang="fr">de 8 h à 16 h</span><span lang="en">8 am to 4 pm</span></p>
+    <p lang="fr">WhatsApp est une marque de Meta. WA Desk AI est un service indépendant qui utilise l’API officielle WhatsApp Business.</p>
+    <p lang="en">WhatsApp is a trademark of Meta. WA Desk AI is an independent service that uses the official WhatsApp Business API.</p>
+    <p class="staff"><span lang="fr">Équipe Tabitech</span><span lang="en">Tabitech staff</span> <a href="/onboarding">Onboard</a> <a href="/portal">Portal</a> <a href="/manual-payment">Record a cash payment</a></p>
+  </footer>
 </body>
 </html>

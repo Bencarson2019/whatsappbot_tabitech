@@ -56,7 +56,7 @@ export function planRetry(row, ctx, { transcriberEnabled }) {
 async function loadContext(client, row) {
   const evt = row.payload_snapshot ?? {};
   const tenant = (await client.query(
-    'SELECT id AS tenant_id, system_prompt FROM tenants WHERE id = $1::uuid', [row.tenant_id]
+    'SELECT id AS tenant_id, system_prompt, subscription_status FROM tenants WHERE id = $1::uuid', [row.tenant_id]
   )).rows[0] ?? null;
 
   const message = evt.wamid ? (await client.query(

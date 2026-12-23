@@ -280,6 +280,8 @@ $PSQL -f db/15_team_tools.sql
 $PSQL -f db/16_campaigns.sql
 # 17. Clients connect their own WhatsApp number on /connect
 $PSQL -f db/17_connect_whatsapp.sql
+# 18. Automation: documents, chat menus, follow-ups, sharing chats, Pabbly events
+$PSQL -f db/18_automation.sql
 # 20. Yearly plans. Required by the payment code, even without yearly prices. Run it again if you ever re-run db/14
 $PSQL -f db/20_yearly_plans.sql
 ```
@@ -618,9 +620,9 @@ sudo apt update && sudo apt install -y caddy
 api.example.com {
 	encode zstd gzip
 
-	# The app enforces its own limits (1 MB WhatsApp, 256 KB billing, 16 MB inbox files); this is an outer cap.
-	@files path /api/inbox/conversations/*/files
-	@notfiles not path /api/inbox/conversations/*/files
+	# The app enforces its own limits (1 MB WhatsApp, 256 KB billing, 16 MB inbox files, 10 MB documents); this is an outer cap.
+	@files path /api/inbox/conversations/*/files /api/inbox/documents/file
+	@notfiles not path /api/inbox/conversations/*/files /api/inbox/documents/file
 	request_body @files {
 		max_size 17MB
 	}
@@ -812,7 +814,7 @@ Never point the smoke test at a real tenant's number: it creates a contact and m
 
 ## 15. Go-live checklist
 
-- [ ] All files `db/00` to `db/12`, then `db/14` to `db/17`, run; base schema and pg_cron job verified (`cron.job_run_details` shows a successful run)
+- [ ] All files `db/00` to `db/12`, then `db/14` to `db/18`, run; base schema and pg_cron job verified (`cron.job_run_details` shows a successful run)
 - [ ] `ssh root@` refused, password SSH refused, `ufw status` shows only 22/80/443
 - [ ] `psql` from outside the VPS to 5432/6432 times out
 - [ ] RLS query in step 5 shows `t / t` for all five tables; runtime and ingress roles have `rolbypassrls = f`

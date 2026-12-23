@@ -13,8 +13,9 @@ filter. Clients never get a database login.
 | Every table with client data has row-level security, forced, tied to the current client | `tenant-isolation.pg.test.js` (reads the database, so new tables are covered) |
 | The client is set for one transaction only and never carries over to the next request | same, and `security-rules.test.js` |
 | A message or failed message can only belong to a contact of the same client | same (composite foreign keys) |
-| Only `wa_admin`, `wa_billing_owner`, `wa_dlq_owner`, `wa_maintenance` and `wa_portal_owner` can work across clients; no app login can become one of the last four. `wa_portal_owner` cannot log in: it owns the functions that find a staff login before the client is known (`db/12`) the one that picks the next campaign messages (`db/16`) and the one that saves a client's own number (`db/17`) | same |
+| Only `wa_admin`, `wa_billing_owner`, `wa_dlq_owner`, `wa_maintenance` and `wa_portal_owner` can work across clients; no app login can become one of the last four. `wa_portal_owner` cannot log in: it owns the functions that find a staff login before the client is known (`db/12`), the one that picks the next campaign messages (`db/16`), the one that saves a client's own number (`db/17`) and those that pick due follow-ups, unread shared chats and events (`db/18`) | same |
 | Claude receives only the client's own instructions and that client's conversation, even when one customer writes to two clients | same |
+| The AI and staff only see their own client's documents, menus and follow-ups. Events go only to the client's own address, at allowed hosts | `automation.pg.test.js` |
 | The portal returns one client's data and cannot change another's | same |
 | Only a client's owner can connect a WhatsApp number, and never one that another client uses | `connect-whatsapp.pg.test.js` |
 | Anything clients log in to takes the client from the login, never from the request | `inbox.pg.test.js` for the staff inbox; `/portal` is for Tabitech staff only |

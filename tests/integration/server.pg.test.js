@@ -63,7 +63,7 @@ test('malformed requests get a short JSON answer without internals', { skip }, a
 test("only the connect page may run Meta's script", { skip }, async () => {
   const csp = async (page) => (await fetch(`${base}${page}`)).headers.get('content-security-policy');
   for (const page of ['/connect', '/connect.html']) assert.match(await csp(page), /script-src 'self' https:\/\/connect\.facebook\.net;/);
-  for (const page of ['/', '/inbox', '/campaigns', '/portal', '/onboarding', '/api/inbox/options']) assert.doesNotMatch(await csp(page), /facebook/, page);
+  for (const page of ['/', '/inbox', '/campaigns', '/automation', '/portal', '/onboarding', '/api/inbox/options']) assert.doesNotMatch(await csp(page), /facebook/, page);
   assert.doesNotMatch(await csp('/connect'), /unsafe/);
 });
 
