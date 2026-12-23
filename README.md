@@ -21,6 +21,7 @@ Multi-tenant WhatsApp Cloud API + Claude + PostgreSQL (RLS) service.
 - `public/` static pages (external scripts only, for `script-src 'self'`)
 - `tests/smoke-test.sh` webhook smoke test; `tests/unit/` offline unit tests (`npm test`, mocked network and database)
 - `docs/inbox.md` staff inbox (`/inbox`): logins, roles, takeover, password reset by email code, API
+- `docs/security-rules.md`, `docs/breach-response.md`, `docs/ci-cd.md` security rules and what enforces them, what to do in a breach, automatic checks and deployment
 - `docs/voice-notes.md` voice-note transcription: flow, provider choice, cost
 - `docs/free-trial.md` 14-day free trial: what happens when it ends, how to extend it
 - `docs/per-tenant-whatsapp-tokens.md` clients on their own Meta Business / WABA: encrypted per-tenant tokens, admin API, key rotation, Embedded Signup plan

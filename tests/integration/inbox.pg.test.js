@@ -118,6 +118,17 @@ test('sign in: cookie flags, wrong password, used invite, missing CSRF header, s
   assert.equal((await call(null, 'GET', '/api/inbox/conversations')).status, 401);
 });
 
+test('ten wrong passwords lock that login, even for the right password; colleagues still get in', { skip }, async () => {
+  const login = (email, password) => call(null, 'POST', '/api/inbox/login', { email, password });
+  await makeTenant('C', 'pnC');
+  // Sent together: the count must hold when guesses arrive at the same moment.
+  const guesses = await Promise.all(Array.from({ length: 15 }, () => login('owner@pnc.cm', 'wrong password')));
+  assert.equal(guesses.filter((r) => r.status === 401).length, 10);
+  assert.equal(guesses.filter((r) => r.status === 429).length, 5);
+  assert.equal((await login('OWNER@pnC.cm', PASSWORD)).status, 429);
+  assert.equal((await login('owner@pna.cm', PASSWORD)).status, 200);
+});
+
 test('two clients cannot see or touch each other', { skip }, async () => {
   await receive(A, '237600000001', 'Bonjour A');
   await receive(B, '237600000002', 'Bonjour B');

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import express from 'express';
-import { UUID_RE, createRateLimiter } from './lib/security.js';
+import { UUID_RE, createRateLimiter, logSecurityEvent } from './lib/security.js';
 import {
   PREPAID_PROVIDERS, TransientError, createFlutterwaveClient, createTranzakClient, resolvePrepaidPayment,
   verifyFlutterwave, verifyTranzak
@@ -154,7 +154,10 @@ export function registerBillingWebhook(app, pool, { env = process.env, fetchImpl
     else if (provider === 'flutterwave') {
       valid = verifyFlutterwave(req.body, { 'flutterwave-signature': req.get('flutterwave-signature'), 'verif-hash': req.get('verif-hash') }, secret);
     }
-    if (!valid) return res.status(401).send('Invalid billing signature');
+    if (!valid) {
+      logSecurityEvent('webhook_signature_invalid', req);
+      return res.status(401).send('Invalid billing signature');
+    }
 
     let payload;
     try {
@@ -163,6 +166,7 @@ export function registerBillingWebhook(app, pool, { env = process.env, fetchImpl
       return res.status(400).json({ error: 'Invalid JSON' });
     }
     if (provider === 'tranzak' && !verifyTranzak(payload, secret, env.TRANZAK_APP_ID)) {
+      logSecurityEvent('webhook_signature_invalid', req);
       return res.status(401).send('Invalid billing signature');
     }
 

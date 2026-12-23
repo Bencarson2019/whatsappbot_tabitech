@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import express from 'express';
-import { UUID_RE, createRateLimiter, requireBearer, withTenant } from './lib/security.js';
+import { UUID_RE, createFailureLock, createRateLimiter, logSecurityEvent, requireBearer, withTenant } from './lib/security.js';
 import {
   MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, clearSessionCookie, hashPassword, hashToken, newToken, readLanguage, readSessionToken,
   setLanguageCookie, setSessionCookie, verifyPassword
@@ -69,9 +69,8 @@ async function insertStaff(client, tenantId, { email, displayName, role }) {
 export function registerInboxRoutes(app, runtimePool, { sendWhatsAppText, mailer = null }) {
   const ipLimiter = createRateLimiter({ windowMs: 60_000, max: 1200, name: 'inbox-ip' });
   const loginIpLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: 60, name: 'inbox-login-ip' });
-  const loginEmailLimiter = createRateLimiter({
-    windowMs: 15 * 60_000, max: 10, name: 'inbox-login-email', keyFn: (req) => String(req.body?.email ?? '').trim().toLowerCase().slice(0, 254)
-  });
+  // Per login, not per IP: a client's staff often share one address, so one person's mistakes must not lock out the rest.
+  const loginLock = createFailureLock();
   const userLimiter = createRateLimiter({ windowMs: 60_000, max: 240, name: 'inbox-user', keyFn: (req) => req.staff.user_id });
   const json = express.json({ limit: '32kb' });
   const router = express.Router();
@@ -114,14 +113,19 @@ export function registerInboxRoutes(app, runtimePool, { sendWhatsAppText, mailer
   }
 
   // ---------------------------------------------------------------- sign in
-  router.post('/login', loginIpLimiter, json, loginEmailLimiter, handle(async (req, res) => {
+  router.post('/login', loginIpLimiter, json, handle(async (req, res) => {
     const email = cleanEmail(req.body?.email);
     const password = typeof req.body?.password === 'string' ? req.body.password.slice(0, MAX_PASSWORD_LENGTH) : '';
+    if (email && loginLock.isLocked(email)) return res.status(429).json({ error: 'Too many requests' });
+    // Counted before the password is checked, so many guesses sent at once cannot slip past the limit.
+    const locksNow = email ? loginLock.fail(email) : false;
     const user = email ? (await runtimePool.query('SELECT * FROM portal_login_lookup($1)', [email])).rows[0] : null;
     if (!(await verifyPassword(password, user?.password_hash)) || !(await startSession(res, user.user_id))) {
-      audit('inbox_login_failed', req);
+      logSecurityEvent('staff_login_failed', req);
+      if (locksNow) logSecurityEvent('staff_login_locked', req);
       return res.status(401).json({ error: 'bad_login' });
     }
+    loginLock.clear(email);
     audit('inbox_login', req, { user_id: user.user_id });
     return res.json({ ok: true });
   }));
@@ -170,9 +174,10 @@ export function registerInboxRoutes(app, runtimePool, { sendWhatsAppText, mailer
         [hashToken(requestId), codeHash(requestId, digits), await hashPassword(password)])).rows[0]
       : null;
     if (!user || !(await startSession(res, user.user_id))) {
-      audit('inbox_reset_failed', req);
+      logSecurityEvent('staff_reset_failed', req);
       return res.status(400).json({ error: 'bad_code' });
     }
+    loginLock.clear(user.email); // the code proved who they are, and the guessed password no longer works
     audit('inbox_password_reset', req, { user_id: user.user_id });
     res.json({ ok: true });
     await mailer?.sendPasswordChanged(user.email, lang);

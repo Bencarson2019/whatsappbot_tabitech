@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node ingress/server.js",
     "test": "node --test tests/unit/*.test.js",
-    "check": "node --check ingress/server.js && node --check ingress/pipeline.js && node --check ingress/retry-worker.js && node --check ingress/lib/dlq-retry.js && node --check ingress/lib/media.js && node --check ingress/lib/transcriber.js && node --check ingress/billing-webhook.js && node --check ingress/billing-prepaid.js && node --check ingress/billing-checkout.js && node --check ingress/billing-notices.js && node --check ingress/onboarding.js && node --check ingress/portal.js && node --check ingress/inbox.js && node --check ingress/lib/portal-auth.js && node --check ingress/lib/mailer.js && node --check public/inbox.js && node --check ingress/whatsapp-tokens-admin.js && node --check ingress/lib/wa-tokens.js && node --check ingress/lib/security.js && node --check ingress/lib/queue.js && node --check public/onboarding.js && node --check public/portal.js",
+    "check": "find ingress public -name '*.js' -print0 | xargs -0 -n1 node --check",
     "worker:retry": "node ingress/retry-worker.js",
     "test:integration": "node --test --test-concurrency=1 tests/integration/*.test.js"
   },
