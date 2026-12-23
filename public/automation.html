@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <meta name="robots" content="noindex"/>
+  <link rel="icon" href="data:,"/>
+  <link rel="stylesheet" href="/inbox.css"/>
+  <title>WA Desk AI</title>
+</head>
+<body>
+  <div id="page" hidden>
+    <header class="top">
+      <strong id="business"></strong>
+      <nav><a class="link" href="/campaigns" data-t="campaigns"></a><a class="link" href="/inbox" data-t="inbox"></a><button id="lang" class="link" type="button"></button></nav>
+    </header>
+    <main class="wide">
+      <div id="tabs" class="filters" role="group">
+        <button type="button" data-tab="documents" aria-pressed="true" data-t="documents"></button>
+        <button type="button" data-tab="flows" aria-pressed="false" data-t="flows"></button>
+        <button type="button" data-tab="followups" aria-pressed="false" data-t="followups"></button>
+        <button type="button" data-tab="settings" aria-pressed="false" data-t="settings"></button>
+      </div>
+      <p id="error" class="error" role="alert"></p>
+      <p id="done" class="ok" role="status"></p>
+
+      <section id="documents">
+        <p class="hint" data-t="documentsHelp"></p>
+        <form id="file-form" class="card">
+          <label><span data-t="file"></span><input name="file" type="file" accept=".pdf,.docx,.xlsx,.csv,.txt,.md" required/></label>
+          <button class="primary" type="submit" data-t="addFile"></button>
+        </form>
+        <details class="card"><summary data-t="writeDocument"></summary>
+          <form id="text-form">
+            <label><span data-t="title"></span><input name="name" maxlength="120" required/></label>
+            <label><span data-t="text"></span><textarea name="text" rows="8" maxlength="200000" required></textarea></label>
+            <button class="primary" type="submit" data-t="save"></button>
+          </form>
+        </details>
+        <ul id="document-list" class="cards"></ul>
+      </section>
+
+      <section id="flows" hidden>
+        <p class="hint" data-t="flowsHelp"></p>
+        <form id="set-form" class="card row">
+          <label><span data-t="readyMade"></span><select name="business_type"></select></label>
+          <button type="submit" data-t="addSet"></button>
+        </form>
+        <button id="new-flow" class="primary" type="button" data-t="newFlow"></button>
+        <form id="flow-form" class="card" hidden>
+          <label><span data-t="flowName"></span><input name="name" maxlength="80" required/></label>
+          <label><span data-t="keywords"></span><input name="keywords" maxlength="1000"/></label>
+          <label class="check"><input name="match_anywhere" type="checkbox"/><span data-t="matchAnywhere"></span></label>
+          <label class="check"><input name="on_first_message" type="checkbox"/><span data-t="onFirst"></span></label>
+          <div id="steps"></div>
+          <button id="add-step" type="button" data-t="addStep"></button>
+          <p><button class="primary" type="submit" data-t="save"></button> <button id="close-flow" class="link" type="button" data-t="close"></button></p>
+        </form>
+        <ul id="flow-list" class="cards"></ul>
+      </section>
+
+      <section id="followups" hidden>
+        <p id="blocked" class="banner" hidden></p>
+        <p class="hint" data-t="followupsHelp"></p>
+        <button id="new-followup" class="primary" type="button" data-t="newFollowup"></button>
+        <form id="followup-form" class="card" hidden>
+          <label><span data-t="followupName"></span><input name="name" maxlength="80" required/></label>
+          <label><span data-t="startsOn"></span><select name="starts_on"></select></label>
+          <label id="followup-label"><span data-t="label"></span><select name="label_id"></select></label>
+          <div id="messages-list"></div>
+          <button id="add-message" type="button" data-t="addMessage"></button>
+          <p id="hours" class="hint"></p>
+          <p><button class="primary" type="submit" data-t="startFollowup"></button> <button id="close-followup" class="link" type="button" data-t="close"></button></p>
+        </form>
+        <ul id="followup-list" class="cards"></ul>
+      </section>
+
+      <section id="settings" hidden>
+        <form id="settings-form">
+          <div class="card">
+            <h2 data-t="shareTitle"></h2>
+            <label class="check"><input name="share_chats" type="checkbox"/><span data-t="shareChats"></span></label>
+            <p class="hint" data-t="shareHelp"></p>
+            <ul id="team" class="cards"></ul>
+          </div>
+          <div class="card">
+            <h2 data-t="eventsTitle"></h2>
+            <p class="hint" data-t="eventsHelp"></p>
+            <label><span data-t="eventsUrl"></span><input name="events_url" type="url" maxlength="500" placeholder="https://connect.pabbly.com/…"/></label>
+            <p id="events-error" class="error"></p>
+            <details id="secret" hidden><summary data-t="secret"></summary><p class="hint" data-t="secretHelp"></p><p id="secret-value" class="pre"></p></details>
+          </div>
+          <button class="primary" type="submit" data-t="save"></button>
+        </form>
+      </section>
+    </main>
+  </div>
+  <script src="/shared.js" defer></script>
+  <script src="/automation.js" defer></script>
+</body>
+</html>

@@ -2,6 +2,8 @@ import { withTenant } from './lib/security.js';
 import { DEFAULT_MEDIA_HOSTS, downloadWhatsAppMedia } from './lib/media.js';
 import { TranscriptionError } from './lib/transcriber.js';
 import { assertMetaUrl } from './lib/wa-tokens.js';
+import { findKnowledge } from './lib/documents.js';
+import { findFlowStep, stepMessage, stepText } from './lib/flows.js';
 import { CONSENT_REPLY, consentIntent, setConsent } from './lib/consent.js';
 
 export const DEFAULT_SYSTEM_PROMPT =
@@ -81,7 +83,7 @@ export function parseWebhookPayload(payload) {
         if (msg.type === 'text') {
           messages.push({ ...base, kind: 'text', textBody: msg.text?.body ?? '' });
         } else if ((msg.type === 'button' || msg.type === 'interactive') && tapped) {
-          messages.push({ ...base, kind: 'text', messageType: 'button', textBody: clip(tapped) });
+          messages.push({ ...base, kind: 'text', messageType: 'button', textBody: clip(tapped), replyId: clip(msg.interactive?.button_reply?.id ?? msg.interactive?.list_reply?.id, 256) });
         } else if (msg.type === 'audio' && msg.audio?.id) {
           messages.push({
             ...base,
@@ -322,7 +324,7 @@ export function createPipeline({
     for (let attempt = 1; ; attempt += 1) {
       try {
         return (await ingressPool.query(
-          'SELECT tenant_id, system_prompt, has_quota FROM resolve_wa_tenant($1) LIMIT 1', [phoneNumberId]
+          'SELECT tenant_id, system_prompt, has_quota, subscription_status FROM resolve_wa_tenant($1) LIMIT 1', [phoneNumberId]
         )).rows[0];
       } catch (err) {
         if (attempt >= 5) throw err;
@@ -386,7 +388,7 @@ export function createPipeline({
              SELECT uc.tenant_id, uc.id, $4, 'user', $5, $6::jsonb, 'customer', $7 FROM upserted_contact uc
              ON CONFLICT (tenant_id, wa_message_id) WHERE wa_message_id IS NOT NULL DO NOTHING RETURNING id
            )
-           SELECT uc.id AS contact_id, (SELECT id FROM inserted_msg) IS NOT NULL AS is_new_message,
+           SELECT uc.id AS contact_id, (SELECT id FROM inserted_msg) IS NOT NULL AS is_new_message, (SELECT id FROM inserted_msg) AS message_id,
                   (uc.bot_paused AND (uc.paused_until IS NULL OR uc.paused_until > NOW())) AS should_pause_bot
            FROM upserted_contact uc`,
           [tenantId, evt.waId ?? null, evt.profileName, evt.wamid, evt.textBody, JSON.stringify(evt.metadata ?? {}),
@@ -403,6 +405,11 @@ export function createPipeline({
         }
         if (!row || !row.is_new_message || row.should_pause_bot || evt.audioFailed || evt.noReply || evt.kind === 'other') return { ...row, claude_messages: [] };
 
+        // The client's own menus and fixed answers come before the AI and do not use its quota.
+        if (evt.kind === 'text' && ['trialing', 'active'].includes(tenant.subscription_status)) {
+          const flow = await findFlowStep(client, tenantId, row.contact_id, row.message_id, evt);
+          if (flow) return { ...row, flow, claude_messages: [] };
+        }
         return { ...row, claude_messages: await loadClaudeHistory(client, tenantId, row.contact_id) };
       });
     } catch (err) {
@@ -421,7 +428,30 @@ export function createPipeline({
       }
       return;
     }
+    if (state.flow) {
+      await deliverFlowStep(tenantId, evt, state.contact_id, state.flow, fail);
+      return;
+    }
     await deliverReply(tenant, evt, state.contact_id, state.claude_messages, fail);
+  }
+
+  /** Sends one step of a chat flow. If it cannot be sent, the retry worker lets the AI answer instead. */
+  async function deliverFlowStep(tenantId, evt, contactId, { flowId, step, staff }, fail) {
+    const text = staff ? HANDOFF_FALLBACK_REPLY : stepText(step);
+    const metadata = { flow_id: flowId, ...(step ? { flow_step: step.id } : {}) };
+    let wamid;
+    try {
+      wamid = staff ? await sendWhatsAppText(tenantId, evt.phoneNumberId, evt, text)
+        : await sendWhatsAppMessage(tenantId, evt.phoneNumberId, evt, stepMessage(flowId, step));
+    } catch (err) {
+      await fail(tenantId, evt, 'whatsapp_send', err, contactId);
+      return;
+    }
+    try {
+      await saveAssistantReply(tenantId, contactId, wamid, text, staff === true, metadata);
+    } catch (err) {
+      await fail(tenantId, { ...evt, reply: { wamid, text, handoff: staff === true, metadata } }, 'save_reply', err, contactId);
+    }
   }
 
   /** Last 12 messages of a contact, oldest first, shaped for Claude. Runs on a client already in tenant context. */
@@ -442,7 +472,7 @@ export function createPipeline({
    * Current Claude models think before answering and that counts towards max_tokens, so the cap leaves room for it and
    * effort is kept low; reply length is set by PLATFORM_RULES. An answer with no text is an error (it is retried).
    */
-  async function generateReply(systemPrompt, messages) {
+  async function generateReply(systemPrompt, messages, knowledge = '') {
     const claudeRes = await fetchImpl('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'x-api-key': anthropicApiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
@@ -450,7 +480,7 @@ export function createPipeline({
         model: anthropicModel,
         max_tokens: 4096,
         ...(anthropicEffort ? { output_config: { effort: anthropicEffort } } : {}),
-        system: `${systemPrompt || DEFAULT_SYSTEM_PROMPT}\n\n${PLATFORM_RULES}`,
+        system: [systemPrompt || DEFAULT_SYSTEM_PROMPT, knowledge, PLATFORM_RULES].filter(Boolean).join('\n\n'),
         messages
       }),
       signal: AbortSignal.timeout(claudeTimeoutMs)
@@ -511,7 +541,9 @@ export function createPipeline({
     let cleanText;
     let needsHandoff;
     try {
-      ({ cleanText, needsHandoff } = await generateReply(tenant.system_prompt, messages));
+      const question = messages.filter((m) => m.role === 'user').slice(-2).map((m) => m.content).join('\n');
+      const knowledge = await withTenant(runtimePool, tenantId, (client) => findKnowledge(client, tenantId, question));
+      ({ cleanText, needsHandoff } = await generateReply(tenant.system_prompt, messages, knowledge));
     } catch (err) {
       await refundQuota(tenantId);
       await fail(tenantId, evt, 'claude_call', err, contactId);
