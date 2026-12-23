@@ -422,23 +422,27 @@ export function registerInboxRoutes(app, runtimePool, {
     );
   }
 
-  const header = (req, name) => {
-    try { return decodeURIComponent(req.get(name) ?? '').trim(); } catch { return null; }
-  };
-  // The file is the request body; its name, caption and ids come in headers, which are not written to access logs.
-  router.post('/conversations/:id/files', ...staff, fileLimiter, idParam, express.raw({ type: () => true, limit: MAX_FILE_BYTES }), handle(async (req, res) => {
-    const caption = header(req, 'x-caption');
-    const clientRef = req.get('x-client-ref');
-    if (!Buffer.isBuffer(req.body) || !req.body.length || caption === null || caption.length > MAX_CAPTION || !UUID_RE.test(String(clientRef))) {
-      return res.status(400).json({ error: 'bad_request' });
-    }
-    const fileName = cleanFileName(header(req, 'x-file-name')) || 'file';
-    const { error, kind, mimeType } = inspectUpload(req.body, fileName);
+  /** Body of an upload: one line of JSON { file_name, caption, client_ref, seen_assignee }, then the file itself. */
+  function readUpload(body) {
+    const end = Buffer.isBuffer(body) ? body.subarray(0, 32_768).indexOf('\n') : -1;
+    if (end < 0) return null;
+    try {
+      const meta = JSON.parse(body.toString('utf8', 0, end));
+      return { ...meta, caption: String(meta.caption ?? '').trim(), buffer: body.subarray(end + 1) };
+    } catch { return null; }
+  }
+  // Not in headers or the address: the web server writes those to its access log, and a caption is a customer's business.
+  router.post('/conversations/:id/files', ...staff, fileLimiter, idParam, express.raw({ type: () => true, limit: MAX_FILE_BYTES + 32_768 }), handle(async (req, res) => {
+    const upload = readUpload(req.body);
+    if (!upload?.buffer.length || upload.caption.length > MAX_CAPTION || !UUID_RE.test(String(upload.client_ref))) return res.status(400).json({ error: 'bad_request' });
+    const { buffer, caption } = upload;
+    const fileName = cleanFileName(upload.file_name) || 'file';
+    const { error, kind, mimeType } = inspectUpload(buffer, fileName);
     if (error) return res.status(error === 'file_too_large' ? 413 : 415).json({ error });
-    const file = { kind, buffer: req.body, mimeType, fileName, caption };
+    const file = { kind, buffer, mimeType, fileName, caption };
     const content = [{ image: '[photo]', video: '[video]', document: '[document]' }[kind], kind === 'document' ? fileName : '', caption].filter(Boolean).join(' ');
     return sendAsStaff(req, res, {
-      clientRef, seenAssignee: req.get('x-seen-assignee'), content, type: kind, file, send: (tenantId, from, to) => sendWhatsAppFile(tenantId, from, to, file)
+      clientRef: upload.client_ref, seenAssignee: upload.seen_assignee, content, type: kind, file, send: (tenantId, from, to) => sendWhatsAppFile(tenantId, from, to, file)
     });
   }));
 

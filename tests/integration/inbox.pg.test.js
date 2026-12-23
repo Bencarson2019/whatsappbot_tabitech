@@ -388,11 +388,11 @@ test('files: customer photo opened, saved once and private; staff photo and PDF 
   await admin.query("UPDATE wa_messages SET created_at = NOW() - INTERVAL '8 days' WHERE id = $1", [photo.id]);
   assert.equal((await thread())[0].file, 'ready', 'our copy outlives the one at Meta');
 
-  const send = (body, name, headers = {}) => fetch(`${base}/api/inbox/conversations/${id}/files`, {
-    method: 'POST', body,
-    headers: { cookie: A.owner, 'x-wa-inbox': '1', 'x-client-ref': crypto.randomUUID(), 'x-file-name': encodeURIComponent(name), ...headers }
+  const send = (data, name, caption = '') => fetch(`${base}/api/inbox/conversations/${id}/files`, {
+    method: 'POST', headers: { cookie: A.owner, 'x-wa-inbox': '1' },
+    body: Buffer.concat([Buffer.from(`${JSON.stringify({ file_name: name, caption, client_ref: crypto.randomUUID() })}\n`), data])
   });
-  assert.equal((await send(JPEG, 'été.jpg', { 'x-caption': encodeURIComponent('Le modèle bleu') })).status, 200);
+  assert.equal((await send(JPEG, 'été.jpg', 'Le modèle bleu')).status, 200);
   assert.deepEqual(sends.at(-1).body.image, { id: 'MEDIA-OUT', caption: 'Le modèle bleu' });
   assert.equal(uploads.at(-1).get('type'), 'image/jpeg');
   assert.equal((await send(Buffer.from('%PDF-1.7 test'), '../facture.pdf')).status, 200);

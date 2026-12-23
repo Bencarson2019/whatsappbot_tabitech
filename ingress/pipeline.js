@@ -213,7 +213,7 @@ export function createPipeline({
         method: 'POST', headers: { Authorization: `Bearer ${await getToken(tenantId)}` }, redirect: 'error', body: form,
         signal: AbortSignal.timeout(uploadTimeoutMs)
       });
-      if (!res.ok) throw Object.assign(new Error(`WhatsApp media upload returned ${res.status}`), { status: res.status });
+      if (!res.ok) throw await describeFailure('WhatsApp media upload', res);
       id = (await res.json())?.id;
       if (!id) throw new Error('WhatsApp media upload returned no id');
     } catch (err) {

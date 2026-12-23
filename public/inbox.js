@@ -102,11 +102,11 @@ class ApiError extends Error {
   constructor(code, status) { super(code); this.code = code; this.status = status; }
 }
 
-async function api(method, path, body, headers = null) {
+async function api(method, path, body) {
   const raw = body instanceof Blob;
   const res = await fetch(`/api/inbox${path}`, {
     method,
-    headers: { ...(method === 'GET' ? {} : { 'X-WA-Inbox': '1' }), ...(body && !raw ? { 'Content-Type': 'application/json' } : {}), ...headers },
+    headers: { ...(method === 'GET' ? {} : { 'X-WA-Inbox': '1' }), ...(body && !raw ? { 'Content-Type': 'application/json' } : {}) },
     body: body && !raw ? JSON.stringify(body) : body
   });
   const data = await res.json().catch(() => ({}));
@@ -675,10 +675,8 @@ $('composer').addEventListener('submit', async (event) => {
   renderThread();
   try {
     if (file) {
-      await api('POST', `/conversations/${id}/files`, file, {
-        'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name ?? 'photo.jpg'), 'X-Caption': encodeURIComponent(text),
-        'X-Client-Ref': sendingRef.ref, ...(seen ? { 'X-Seen-Assignee': seen } : {})
-      });
+      const about = JSON.stringify({ file_name: file.name, caption: text, client_ref: sendingRef.ref, seen_assignee: seen });
+      await api('POST', `/conversations/${id}/files`, new Blob([about, '\n', file], { type: 'application/octet-stream' }));
     } else {
       await api('POST', `/conversations/${id}/messages`, { text, client_ref: sendingRef.ref, seen_assignee: seen });
     }

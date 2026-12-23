@@ -1,21 +1,22 @@
 # Staff inbox
 
 `https://<your domain>/inbox` is where a client's staff read their WhatsApp conversations, take over from the bot,
-reply, and hand back. It is one page for phone and computer, in French and English. Needs `db/12_staff_inbox.sql`.
+reply, and hand back. It is one page for phone and computer, in French and English. Needs `db/12_staff_inbox.sql` and
+`db/15_team_tools.sql`.
 
 ## Give a client access
 
 1. Open `/portal`, enter the client's tenant UUID and the admin token, then the owner's name and email.
 2. **Create access link** shows a link. Send it to the owner only: it works once and expires after 3 days.
-3. The owner chooses a language and a password, and is in. They add their own staff under **Team**, the same way.
+3. The owner chooses a language and a password, and is in. They add their own staff under **Settings > Team**, the same way.
 
 Check the email address before you create the login: whoever controls that mailbox can reset the password.
 
-| Role | Conversations | Team |
-|---|---|---|
-| Owner | All of this client's | Everyone except themselves |
-| Manager | All of this client's | Agents only |
-| Agent | All of this client's | None |
+| Role | Conversations | Team | Labels and quick replies |
+|---|---|---|---|
+| Owner | All of this client's | Everyone except themselves | Create and delete |
+| Manager | All of this client's | Agents only | Create and delete |
+| Agent | All of this client's | None | Use |
 
 Switching a login off signs that person out at once.
 
@@ -29,8 +30,29 @@ Switching a login off signs that person out at once.
 
 WhatsApp allows free text for 24 hours after the customer's last message. After that the reply box is locked.
 
-Photos, documents, locations and similar appear as a label ("Photo", with the caption). The bot does not answer them,
-and the files cannot be opened in the inbox yet. A message marked **Not confirmed** may or may not have reached the
+## Working as a team
+
+- **Assigned to:** taking over, or replying, puts the conversation in your name. The list next to it gives it to a
+  colleague, who then sees it under **Needs you** and **Mine**. Only the person who has a conversation is alerted when
+  the customer writes again; a conversation with nobody alerts everyone.
+- **Two people, one customer:** if a colleague took the conversation while you were typing, your message is not sent and
+  the page says who has it. Pressing **Send** again takes it over. Switching a login off frees that person's conversations.
+- **Labels** sort customers and filter the list. **Notes** are for staff only: never sent to the customer or to the AI.
+  Notes stay as long as the contact does.
+- **Quick replies:** type `/` and the shortcut in the reply box.
+
+## Photos, voice notes and documents
+
+Staff can open what customers send and can send photos, MP4 videos, PDFs and Office documents: 5 MB for a photo (large
+ones are made smaller in the browser first), 16 MB for the rest. The bot does not answer photos and documents.
+
+Meta deletes a customer's file 7 days after it was sent. The bot saves a copy the first time staff open it, and that copy
+is deleted with the message (90 days). A file nobody opened within 7 days is lost. `INBOX_FILES_MAX_MB` (default 1024) is
+the storage per client; past it, new files can still be opened for 7 days but are not saved. Files are in the database,
+under the same client isolation as messages, so they are also in the backups. Only photos, audio and video are shown in
+the page; any other file is offered as a download.
+
+A message marked **Not confirmed** may or may not have reached the
 customer: the connection to Meta dropped. It is never sent again automatically. If Meta refuses a message because the
 client's card failed (code 131042), the inbox says so.
 
