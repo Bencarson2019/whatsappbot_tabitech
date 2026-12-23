@@ -1,9 +1,24 @@
 # Per-tenant WhatsApp access tokens
 
-Most tenants send through **your** WhatsApp Business Account (WABA) with the global `WHATSAPP_TOKEN`. Some clients
-want the number to stay in **their own** Meta Business portfolio. For them you store their own access token, and
-the bot uses it for that tenant's replies and voice-note downloads. Tenants without a stored token keep using
-`WHATSAPP_TOKEN`, so nothing changes for existing tenants.
+Every client's number is in **the client's own** Meta Business portfolio and WhatsApp Business Account (WABA). You store
+the client's own access token, and the bot uses it for that tenant's replies and voice-note downloads. A tenant without
+a stored token uses the global `WHATSAPP_TOKEN` (your own WABA): keep that for test numbers and the platform billing
+number.
+
+## Who pays what
+
+| Cost | Paid to | How |
+|---|---|---|
+| Meta message fees | Meta, by the client | The client's payment method on its own WABA |
+| Meta/WhatsApp setup for the client | You, one time | Setup fee, 50,000 XAF. Collect it separately: Pay now links only sell the plans |
+| Monthly plan | You | Pay now link ([billing-notices.md](billing-notices.md)) |
+
+Since 1 October 2026 Meta charges service messages (the bot's replies) after the first 1,000 per number per month.
+**Without a valid payment method, Meta stops delivering replies once those 1,000 are used**
+([Meta pricing](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing)), with error code
+`131042`. If Meta accepts the send and reports the failure later in a status webhook, the bot does not record it: nothing
+shows in the portal and the AI quota stays used. So check the payment method before go-live, and check the client's Meta
+billing page if replies stop partway through a month.
 
 ## What must be true for a client-owned WABA
 
@@ -16,6 +31,7 @@ Webhooks still arrive through **your** Meta app, so they stay signed with `META_
    (System users → add → assign your app and their WABA → Generate token with `whatsapp_business_messaging` and
    `whatsapp_business_management`, no expiry). A 24-hour token from the API Setup page will stop working tomorrow.
 3. Their number's `phone_number_id` is registered for the tenant through onboarding as usual.
+4. Their WABA has an **active payment method**, which the client adds in Meta. Never take a client's card details.
 
 Not supported: a client running **their own Meta app** with its own webhook. Those webhooks are signed with
 *their* app secret, which this service does not hold, and they would be rejected with 401. Use the setup above
@@ -101,8 +117,7 @@ ids plus a short-lived code. Outline of what it would take here:
    - subscribes the app to the WABA (`POST /<waba_id>/subscribed_apps`),
    - registers the number for Cloud API (`POST /<phone_number_id>/register` with a 6-digit PIN),
    - creates the tenant and `wa_phone_numbers` row as onboarding does today.
-4. The client pays Meta directly (a payment method on their WABA), which suits clients who want their own billing
-   relationship with Meta.
+4. The client still adds a payment method on its own WABA and pays Meta directly, as today.
 
 Meta docs: [Embedded Signup overview](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/overview/),
 [Onboarding customers as a Tech Provider](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-customers-as-a-tech-provider),
