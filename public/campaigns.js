@@ -436,7 +436,7 @@ function drawPoster() {
     do { pen.font = `${weight} ${px}px system-ui, sans-serif`; px -= 4; } while (pen.measureText(text).width > 1560 && px > 30);
     pen.fillText(text, 874, y);
   };
-  pen.fillStyle = '#0b6e4f';
+  pen.fillStyle = '#1858a8';
   pen.fillRect(0, 0, 1748, 2480);
   pen.textAlign = 'center';
   pen.fillStyle = '#fff';
