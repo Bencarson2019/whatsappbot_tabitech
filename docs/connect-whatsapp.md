@@ -19,9 +19,10 @@ Checked against Meta's documentation in December 2026. Do these in order; only M
 3. **Tech Provider and App Review.** In the app dashboard, WhatsApp, start the **Tech Provider** onboarding without a
    partner. Ask for **advanced access** to:
    - `whatsapp_business_messaging`: video of a message sent from the app and arriving in WhatsApp;
-   - `whatsapp_business_management`: video of creating a message template (use `/campaigns` > Templates).
+   - `whatsapp_business_management`: video of creating a message template.
 
-   The app also needs an icon, a category and a privacy policy page. The bot must be online first, to record the videos.
+   The bot does not have to be online for this: Meta also accepts a screen recording of an API call that sends the message,
+   and of a template being created in WhatsApp Manager. The app also needs an icon, a category and a privacy policy page.
 
 The separate **Access Verification** form is [no longer required](https://developers.facebook.com/blog/post/2026/10/09/retiring-access-verification-for-tech-provider-apps/)
 (October 2026). Meta's Embedded Signup overview still mentions it; if the dashboard asks for it, fill it in.
