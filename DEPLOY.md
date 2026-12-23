@@ -264,12 +264,14 @@ $PSQL -f db/06_audio_transcription.sql
 $PSQL -f db/07_prepaid_mobile_money_billing.sql
 # 8. Renewal reminders, past-due notices and Pay now links
 $PSQL -f db/08_billing_notices.sql
-# 9. Per-tenant WhatsApp tokens (only needed for clients on their own Meta Business; harmless otherwise)
+# 9. Per-tenant WhatsApp tokens (needed: every client is on its own Meta Business account)
 $PSQL -f db/09_tenant_whatsapp_tokens.sql
 # 10. Retry schedule and roles for the retry worker
 $PSQL -f db/10_dead_letter_retry.sql
 # 11. 14-day free trial. Must come after 03 and 07: run it again if you ever re-run either of them
 $PSQL -f db/11_free_trial_end.sql
+# 12. Staff inbox: client logins, sessions, delivery status
+$PSQL -f db/12_staff_inbox.sql
 # 14. Billing fixes. Must come last: run it again if you ever re-run 03, 07, 08 or 11
 $PSQL -f db/14_billing_fixes.sql
 ```
@@ -283,13 +285,16 @@ CREATE ROLE wa_dlq_app LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE IN 
 GRANT CONNECT ON DATABASE whatsappbot TO wa_dlq_app;
 ```
 
-Add its owner role to the reject block at the top of `pg_hba.conf` (step 4), then run
+Add its owner role, and the inbox's `wa_portal_owner`, to the reject block at the top of `pg_hba.conf` (step 4), then run
 `sudo systemctl reload postgresql@16-main`:
 
 ```
 local   all   wa_dlq_owner                   reject
 host    all   wa_dlq_owner     0.0.0.0/0     reject
 host    all   wa_dlq_owner     ::/0          reject
+local   all   wa_portal_owner                reject
+host    all   wa_portal_owner  0.0.0.0/0     reject
+host    all   wa_portal_owner  ::/0          reject
 ```
 
 Grants the migrations don't cover (base tables and the admin role):
@@ -432,9 +437,9 @@ META_APP_SECRET=<META_APP_SECRET>
 WHATSAPP_TOKEN=<WHATSAPP_TOKEN>
 WHATSAPP_VERIFY_TOKEN=<WHATSAPP_VERIFY_TOKEN>
 GRAPH_API_VERSION=v26.0
-# Optional: encrypts per-tenant tokens for clients on their own WABA (docs/per-tenant-whatsapp-tokens.md).
+# Encrypts each client's WhatsApp token. Needed for clients: each one is on its own WABA (docs/per-tenant-whatsapp-tokens.md).
 # Generate with: echo "k1:$(openssl rand -base64 32)"  — keep a copy outside the server.
-# WA_TOKEN_KEYS=k1:<BASE64_32_BYTES>
+WA_TOKEN_KEYS=k1:<BASE64_32_BYTES>
 
 # Anthropic
 ANTHROPIC_API_KEY=<ANTHROPIC_API_KEY>
@@ -470,6 +475,13 @@ BILLING_PLAN_MAP={"<stripe_price_id_starter>":"starter","<stripe_price_id_growth
 
 # Voice notes, optional (docs/voice-notes.md)
 # ELEVENLABS_API_KEY=<ELEVENLABS_API_KEY>
+
+# "Forgot password" codes for the staff inbox (docs/inbox.md). Any SMTP mailbox works; without these it is off.
+# SMTP_HOST=<SMTP_HOST>
+# SMTP_PORT=465
+# SMTP_USER=noreply@tabitech.org
+# SMTP_PASSWORD=<SMTP_PASSWORD>
+# MAIL_FROM=WA Desk AI <noreply@tabitech.org>
 
 # Admin API (onboarding + internal portal)
 ADMIN_API_TOKEN=<ADMIN_API_TOKEN>
@@ -563,6 +575,17 @@ sudo -u wabot npm ci --omit=dev && sudo -u wabot npm run check
 sudo systemctl restart whatsappbot whatsappbot-retry
 ```
 
+To have GitHub do this after every checked change to `main`, with automatic rollback, see [docs/ci-cd.md](docs/ci-cd.md).
+
+Block addresses that keep guessing the admin token (uses the fail2ban from step 2):
+
+```bash
+cd /opt/whatsappbot/app/ops/fail2ban
+sudo install -m 644 filter-whatsappbot.conf /etc/fail2ban/filter.d/whatsappbot.conf
+sudo install -m 644 jail-whatsappbot.conf /etc/fail2ban/jail.d/whatsappbot.conf
+sudo systemctl restart fail2ban && sudo fail2ban-client status whatsappbot
+```
+
 ## 9. Caddy (HTTPS)
 
 ```bash
@@ -616,6 +639,10 @@ Caddy obtains and renews the Let's Encrypt certificate automatically once DNS po
 are open. CSP and the other security headers come from the app, so don't add a second CSP in Caddy.
 
 ## 10. Meta (WhatsApp) setup
+
+This step sets up **your own** app and WABA, which carry the platform billing number and test numbers. Each client's
+number goes in the **client's own** WABA: the client pays Meta directly with its own card, and you do that setup for a
+one-time fee. See [docs/per-tenant-whatsapp-tokens.md](docs/per-tenant-whatsapp-tokens.md).
 
 1. **App.** In Meta for Developers, use a Business-type app with the **WhatsApp** product added, linked to your
    WhatsApp Business Account (WABA).
@@ -767,7 +794,7 @@ Never point the smoke test at a real tenant's number: it creates a contact and m
 
 ## 15. Go-live checklist
 
-- [ ] All files `db/00` to `db/11`, then `db/14`, run; base schema and pg_cron job verified (`cron.job_run_details` shows a successful run)
+- [ ] All files `db/00` to `db/12`, then `db/14`, run; base schema and pg_cron job verified (`cron.job_run_details` shows a successful run)
 - [ ] `ssh root@` refused, password SSH refused, `ufw status` shows only 22/80/443
 - [ ] `psql` from outside the VPS to 5432/6432 times out
 - [ ] RLS query in step 5 shows `t / t` for all five tables; runtime and ingress roles have `rolbypassrls = f`
@@ -775,8 +802,12 @@ Never point the smoke test at a real tenant's number: it creates a contact and m
 - [ ] `https://api.example.com/health` OK with a valid certificate
 - [ ] `systemctl is-active whatsappbot whatsappbot-retry` prints `active` twice
 - [ ] Meta webhook verified, `messages` field subscribed, app subscribed to the WABA, app in Live mode
+- [ ] `WA_TOKEN_KEYS` set, with a copy kept outside the server
+- [ ] For each client: own token stored, and an active payment method on the client's WABA
 - [ ] Stripe/Paystack test events return 200 and appear in `billing_events` with status `applied`
 - [ ] `billing_paused_notice` and `billing_renewal_reminder` templates approved in French and English
+- [ ] Inbox: first owner login created from `/portal`, a reset code received by email, a takeover tested with a real phone
+- [ ] `fail2ban-client status whatsappbot` works, and you have read [docs/breach-response.md](docs/breach-response.md)
 - [ ] Nightly dump present, off-site copy present, one restore tested
 - [ ] Smoke test passed on the staging tenant, staging tenant deleted
 - [ ] Hostinger snapshot taken after the first clean deploy

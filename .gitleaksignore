@@ -1,0 +1,3 @@
+# Reviewed false alarms only: one fingerprint per line, with the reason.
+# Throwaway test token "ci-admin-token", never used on a server.
+3ea02b52dbcd10b7e22374a38a5d6f371d0ccea0:scripts/ci-smoke.sh:curl-auth-header:30

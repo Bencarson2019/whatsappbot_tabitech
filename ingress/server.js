@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import pg from 'pg';
-import { createRateLimiter, safeEqual } from './lib/security.js';
+import { createRateLimiter, logSecurityEvent, safeEqual } from './lib/security.js';
 import { createQueue } from './lib/queue.js';
 import { createTranscriberFromEnv } from './lib/transcriber.js';
 import { DEFAULT_MEDIA_HOSTS } from './lib/media.js';
@@ -13,6 +13,8 @@ import { registerManualPaymentRoute } from './billing-manual.js';
 import { registerCheckoutRoutes } from './billing-checkout.js';
 import { createBillingNoticeSender } from './billing-notices.js';
 import { registerOnboardingRoute } from './onboarding.js';
+import { registerInboxRoutes, registerInboxAdminRoutes } from './inbox.js';
+import { createMailerFromEnv } from './lib/mailer.js';
 import { registerPortalRoutes } from './portal.js';
 import { registerWhatsAppTokenRoutes } from './whatsapp-tokens-admin.js';
 import { createTokenResolver, parseKeyRing } from './lib/wa-tokens.js';
@@ -77,7 +79,7 @@ const tokenResolver = tokenKeyRing
   ? createTokenResolver({ runtimePool, keyRing: tokenKeyRing, fallbackToken: WHATSAPP_TOKEN || null })
   : null;
 console.log(`per-tenant WhatsApp tokens: ${tokenKeyRing ? `on (active key ${tokenKeyRing.activeKeyId})` : 'off (WHATSAPP_TOKEN for every tenant)'}`);
-const { processEvent, processStatus } = createPipeline({
+const { processEvent, processStatus, sendWhatsAppText } = createPipeline({
   runtimePool,
   ingressPool,
   transcriber,
@@ -140,6 +142,7 @@ app.get('/webhooks/whatsapp', webhookLimiter, (req, res) => {
 // Raw-body routes are registered before anything that parses JSON and carry their own parsers.
 app.post('/webhooks/whatsapp', webhookLimiter, express.raw({ type: '*/*', limit: '1mb' }), (req, res) => {
   if (!Buffer.isBuffer(req.body) || !verifyMetaSignature(req.body, req.get('x-hub-signature-256'))) {
+    logSecurityEvent('webhook_signature_invalid', req);
     return res.status(401).send('Invalid signature');
   }
 
@@ -161,7 +164,13 @@ app.post('/webhooks/whatsapp', webhookLimiter, express.raw({ type: '*/*', limit:
   res.status(200).send('EVENT_RECEIVED');
 
   for (const evt of messages) enqueue(() => processEvent(evt), `${evt.kind} message ${evt.wamid}`);
-  for (const status of statuses) enqueue(() => processStatus(status), `status ${status.id}`);
+  for (const status of statuses) {
+    const label = `status ${status.id}`;
+    enqueue(async () => {
+      // A status can beat the row it belongs to (the reply is saved just after Meta accepts it): try once more.
+      if (!(await processStatus(status))) setTimeout(() => enqueue(() => processStatus(status), label), 3000).unref();
+    }, label);
+  }
 });
 
 if (BILLING_DATABASE_URL) {
@@ -192,7 +201,11 @@ if (BILLING_DATABASE_URL) {
     console.log('billing notices: off (needs PAY_LINK_SECRET, PUBLIC_BASE_URL, BILLING_NOTICE_PHONE_NUMBER_ID and WHATSAPP_TOKEN)');
   }
 }
+const mailer = createMailerFromEnv(process.env);
+console.log(`password reset emails: ${mailer ? 'on' : 'off (needs SMTP_HOST, SMTP_USER, SMTP_PASSWORD and MAIL_FROM)'}`);
+registerInboxRoutes(app, runtimePool, { sendWhatsAppText, mailer });
 if (ADMIN_API_TOKEN) {
+  registerInboxAdminRoutes(app, runtimePool, { limiter: adminLimiter });
   if (ADMIN_DATABASE_URL) {
     const adminPool = createPool('admin', ADMIN_DATABASE_URL);
     registerOnboardingRoute(app, adminPool, { limiter: adminLimiter });

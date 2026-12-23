@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <meta name="robots" content="noindex"/>
+  <link rel="icon" href="data:,"/>
+  <link rel="stylesheet" href="/inbox.css"/>
+  <title>WA Desk AI</title>
+</head>
+<body>
+  <main id="auth" class="auth" hidden>
+    <div class="lang-switch" role="group" aria-label="Langue / Language">
+      <button type="button" data-lang="fr" lang="fr">Français</button>
+      <button type="button" data-lang="en" lang="en">English</button>
+    </div>
+    <form id="login-form">
+      <h1>WA Desk AI</h1>
+      <label><span data-t="email"></span><input name="email" type="email" autocomplete="username" required/></label>
+      <label><span data-t="password"></span><input name="password" type="password" autocomplete="current-password" required/></label>
+      <button class="primary" type="submit" data-t="signIn"></button>
+      <button id="forgot" class="link" type="button" data-t="forgotLink" hidden></button>
+      <p id="forgot-hint" class="hint" data-t="forgot" hidden></p>
+    </form>
+    <form id="forgot-form" hidden>
+      <h1 data-t="forgotLink"></h1>
+      <p data-t="forgotHelp"></p>
+      <label><span data-t="email"></span><input name="email" type="email" autocomplete="username" required/></label>
+      <button class="primary" type="submit" data-t="sendCode"></button>
+      <button class="link to-login" type="button" data-t="backToLogin"></button>
+    </form>
+    <form id="reset-form" hidden>
+      <h1 data-t="forgotLink"></h1>
+      <p data-t="codeSent"></p>
+      <label><span data-t="code"></span><input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,8}" maxlength="8" required/></label>
+      <label><span data-t="newPassword"></span><input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="200" required/></label>
+      <button class="primary" type="submit" data-t="savePassword"></button>
+      <button class="link to-login" type="button" data-t="backToLogin"></button>
+    </form>
+    <form id="password-form" hidden>
+      <h1>WA Desk AI</h1>
+      <p data-t="choosePassword"></p>
+      <label><span data-t="newPassword"></span><input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="200" required/></label>
+      <button class="primary" type="submit" data-t="savePassword"></button>
+    </form>
+    <p id="auth-error" class="error" role="alert"></p>
+  </main>
+
+  <div id="app" class="app" hidden>
+    <header class="top">
+      <strong id="business"></strong>
+      <nav>
+        <button id="open-staff" class="link" type="button" data-t="team" hidden></button>
+        <button id="lang" class="link" type="button"></button>
+        <button id="sign-out" class="link" type="button" data-t="signOut"></button>
+      </nav>
+    </header>
+    <p id="offline" class="offline" role="status" data-t="offline" hidden></p>
+
+    <section id="list-pane" class="list-pane">
+      <input id="search" type="search" maxlength="80" autocomplete="off"/>
+      <div id="filters" class="filters" role="group">
+        <button type="button" data-filter="all" aria-pressed="true"><span data-t="all"></span></button>
+        <button type="button" data-filter="needs_person" aria-pressed="false"><span data-t="needsPerson"></span> <b id="count-needs"></b></button>
+        <button type="button" data-filter="unread" aria-pressed="false"><span data-t="unread"></span> <b id="count-unread"></b></button>
+      </div>
+      <ul id="list" class="list"></ul>
+      <button id="more" class="link" type="button" data-t="more" hidden></button>
+    </section>
+
+    <section id="thread-pane" class="thread-pane">
+      <p id="empty" class="empty" data-t="pickOne"></p>
+      <div id="thread" class="thread" hidden>
+        <header class="thread-head">
+          <button id="back" class="link" type="button">←</button>
+          <div class="who"><strong id="who-name"></strong><span id="who-phone"></span></div>
+          <button id="toggle" type="button"></button>
+        </header>
+        <p id="state" class="state" role="status"></p>
+        <div id="messages" class="messages" tabindex="0"></div>
+        <form id="composer" class="composer">
+          <textarea id="text" rows="2" maxlength="4096"></textarea>
+          <button class="primary" type="submit" data-t="send"></button>
+        </form>
+        <p id="composer-note" class="hint note"></p>
+      </div>
+    </section>
+  </div>
+
+  <dialog id="staff" class="staff">
+    <header><h2 data-t="team"></h2><button id="close-staff" class="link" type="button" data-t="close"></button></header>
+    <ul id="staff-list"></ul>
+    <form id="staff-form">
+      <h3 data-t="addPerson"></h3>
+      <label><span data-t="name"></span><input name="display_name" maxlength="80" required/></label>
+      <label><span data-t="email"></span><input name="email" type="email" required/></label>
+      <label><span data-t="role"></span><select name="role" id="staff-role"></select></label>
+      <button class="primary" type="submit" data-t="createLink"></button>
+    </form>
+    <div id="invite" hidden>
+      <p data-t="inviteHelp"></p>
+      <input id="invite-link" readonly/>
+      <button id="copy-invite" type="button" data-t="copy"></button>
+    </div>
+    <p id="staff-error" class="error" role="alert"></p>
+  </dialog>
+  <script src="/inbox.js" defer></script>
+</body>
+</html>

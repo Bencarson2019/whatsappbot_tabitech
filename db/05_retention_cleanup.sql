@@ -90,8 +90,8 @@ END $$;
 GRANT EXECUTE ON PROCEDURE public.cleanup_wa_retention(INT, INT, INT) TO wa_maintenance;
 
 -- 4. Schedule via pg_cron, owned by wa_maintenance (cron.schedule records current_user, so reassign explicitly).
-SELECT cron.unschedule('wa_retention_cleanup')
-WHERE EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'wa_retention_cleanup');
+-- Unschedule by job id: unschedule(name) only finds jobs owned by the current user, so a second run would fail.
+SELECT cron.unschedule(jobid) FROM cron.job WHERE jobname = 'wa_retention_cleanup';
 
 SELECT cron.alter_job(
     job_id   => cron.schedule('wa_retention_cleanup', '0 2 * * *', 'CALL public.cleanup_wa_retention(90, 30, 5000);'),

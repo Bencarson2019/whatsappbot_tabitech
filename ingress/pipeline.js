@@ -32,8 +32,31 @@ async function describeFailure(label, res) {
 
 /**
  * Turns a verified, parsed WhatsApp webhook payload into message events and delivery statuses.
- * Text and audio (voice notes and audio files) are handled; other message types are ignored.
+ * Text (typed, or a tapped button) and audio reach the bot. Photos, documents and the like become kind 'other': stored
+ * with a short label so staff see them in the inbox, but the bot does not answer them. Reactions are ignored.
  */
+const clip = (v, max = 4000) => String(v ?? '').trim().slice(0, max);
+
+/** Label stored for a message the bot cannot read, e.g. "[photo] here is my receipt". */
+function describeOther(msg) {
+  const labels = {
+    image: 'photo', video: 'video', document: 'document', sticker: 'sticker', location: 'location', contacts: 'contact card', order: 'order'
+  };
+  const label = Object.hasOwn(labels, msg.type) ? labels[msg.type] : 'unsupported message';
+  const part = msg[msg.type] ?? {};
+  const details = [];
+  if (msg.type === 'document') details.push(clip(part.filename, 200));
+  if (msg.type === 'location') {
+    details.push(clip(part.name, 200), clip(part.address, 300));
+    if (Number.isFinite(part.latitude) && Number.isFinite(part.longitude)) details.push(`${part.latitude}, ${part.longitude}`);
+  }
+  if (msg.type === 'contacts' && Array.isArray(part)) {
+    details.push(part.slice(0, 5).map((c) => clip([c?.name?.formatted_name, c?.phones?.[0]?.phone].filter(Boolean).join(' '), 120)).join(', '));
+  }
+  details.push(clip(part.caption, 3000));
+  return [`[${label}]`, ...details.filter(Boolean)].join(' ');
+}
+
 export function parseWebhookPayload(payload) {
   const messages = [];
   const statuses = [];
@@ -41,15 +64,22 @@ export function parseWebhookPayload(payload) {
     for (const change of entry?.changes ?? []) {
       const value = change?.value ?? {};
       for (const msg of value?.messages ?? []) {
+        // Meta leaves out `from` for some customers with a WhatsApp username; from_user_id (their id for this
+        // business) is then the only way to know who wrote and to answer.
         const base = {
           phoneNumberId: value?.metadata?.phone_number_id,
-          waId: msg?.from,
+          waId: msg?.from || null,
+          userId: msg?.from_user_id || null,
           profileName: value?.contacts?.[0]?.profile?.name ?? null,
           wamid: msg?.id
         };
-        if (!base.phoneNumberId || !base.waId || !base.wamid) continue;
+        if (!base.phoneNumberId || !(base.waId || base.userId) || !base.wamid) continue;
+        if (msg.type === 'reaction' || msg.type === 'system') continue;
+        const tapped = msg.button?.text ?? msg.interactive?.button_reply?.title ?? msg.interactive?.list_reply?.title;
         if (msg.type === 'text') {
           messages.push({ ...base, kind: 'text', textBody: msg.text?.body ?? '' });
+        } else if ((msg.type === 'button' || msg.type === 'interactive') && tapped) {
+          messages.push({ ...base, kind: 'text', messageType: 'button', textBody: clip(tapped) });
         } else if (msg.type === 'audio' && msg.audio?.id) {
           messages.push({
             ...base,
@@ -57,10 +87,19 @@ export function parseWebhookPayload(payload) {
             textBody: '',
             media: { id: String(msg.audio.id), mimeType: msg.audio.mime_type ?? null, voice: msg.audio.voice === true }
           });
+        } else {
+          const media = msg[msg.type];
+          messages.push({
+            ...base,
+            kind: 'other',
+            messageType: clip(msg.type, 32) || 'unsupported',
+            textBody: describeOther(msg),
+            metadata: media?.id ? { media_id: String(media.id), mime_type: media.mime_type ?? null } : {}
+          });
         }
       }
       for (const status of value?.statuses ?? []) {
-        if (status?.id && status?.status) statuses.push(status);
+        if (status?.id && status?.status) statuses.push({ ...status, phoneNumberId: value?.metadata?.phone_number_id ?? null });
       }
     }
   }
@@ -132,7 +171,9 @@ export function createPipeline({
     }
   }
 
+  /** `to` is a phone number, or { waId, userId }: Meta's user id is used only when there is no phone number. */
   async function sendWhatsAppText(tenantId, phoneNumberId, to, body) {
+    const { waId, userId } = typeof to === 'object' ? to : { waId: to };
     const url = assertMetaUrl(`https://graph.facebook.com/${graphVersion}/${encodeURIComponent(phoneNumberId)}/messages`);
     const token = await getToken(tenantId);
     const waRes = await fetchImpl(url, {
@@ -140,7 +181,7 @@ export function createPipeline({
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       redirect: 'error',
       body: JSON.stringify({
-        messaging_product: 'whatsapp', recipient_type: 'individual', to,
+        messaging_product: 'whatsapp', recipient_type: 'individual', ...(waId ? { to: waId } : { recipient: userId }),
         type: 'text', text: { preview_url: false, body }
       }),
       signal: AbortSignal.timeout(fetchTimeoutMs)
@@ -154,12 +195,14 @@ export function createPipeline({
     await withTenant(runtimePool, tenantId, (client) =>
       client.query(
         `WITH ins AS (
-           INSERT INTO wa_messages (tenant_id, contact_id, wa_message_id, role, content, metadata)
-           VALUES ($1::uuid, $2::uuid, $3, 'assistant', $4, $6::jsonb || jsonb_build_object('handoff_flagged', $5::boolean))
+           INSERT INTO wa_messages (tenant_id, contact_id, wa_message_id, role, content, metadata, sender_type, delivery_status)
+           VALUES ($1::uuid, $2::uuid, $3, 'assistant', $4, $6::jsonb || jsonb_build_object('handoff_flagged', $5::boolean), 'bot', 'sent')
            RETURNING contact_id, tenant_id
          )
          UPDATE wa_contacts c SET bot_paused = CASE WHEN $5::boolean THEN TRUE ELSE c.bot_paused END,
-             paused_reason = CASE WHEN $5::boolean THEN 'claude_handoff' ELSE c.paused_reason END, updated_at = NOW()
+             paused_until = CASE WHEN $5::boolean THEN NULL ELSE c.paused_until END,
+             paused_reason = CASE WHEN $5::boolean AND NOT (c.bot_paused AND c.paused_reason = 'staff_takeover')
+                                  THEN 'claude_handoff' ELSE c.paused_reason END, updated_at = NOW()
          FROM ins WHERE c.id = ins.contact_id AND c.tenant_id = ins.tenant_id`,
         [tenantId, contactId, wamid, text, handoff, JSON.stringify(extraMetadata)]
       )
@@ -236,6 +279,30 @@ export function createPipeline({
   }
 
   /**
+   * Keeps one contact per person when Meta sends both the phone number and the user id.
+   * before: a contact known only by user id gets its phone number, so the upsert finds it.
+   * after:  the user id is stored on the contact, so a later message without the number still finds it.
+   */
+  async function linkUserId(client, tenantId, evt, when) {
+    await client.query(
+      when === 'before'
+        ? `UPDATE wa_contacts c SET wa_id = $2 WHERE c.tenant_id = $1::uuid AND c.wa_user_id = $3 AND c.wa_id IS NULL
+             AND NOT EXISTS (SELECT 1 FROM wa_contacts o WHERE o.tenant_id = $1::uuid AND o.wa_id = $2)`
+        : `UPDATE wa_contacts c SET wa_user_id = $3 WHERE c.tenant_id = $1::uuid AND c.wa_id = $2 AND c.wa_user_id IS DISTINCT FROM $3
+             AND NOT EXISTS (SELECT 1 FROM wa_contacts o WHERE o.tenant_id = $1::uuid AND o.wa_user_id = $3)`,
+      [tenantId, evt.waId, evt.userId]
+    );
+  }
+
+  /** True when a person has the conversation right now. */
+  async function isPaused(tenantId, contactId) {
+    return withTenant(runtimePool, tenantId, async (client) => (await client.query(
+      `SELECT (bot_paused AND (paused_until IS NULL OR paused_until > NOW())) AS paused
+       FROM wa_contacts WHERE tenant_id = $1::uuid AND id = $2::uuid`, [tenantId, contactId]
+    )).rows[0]?.paused === true);
+  }
+
+  /**
    * Handles one inbound message end to end. Options (used by the retry worker): `tenant` skips the phone-number
    * lookup, and `onDeadLetter(tenantId, evt, stage, err, contactId)` replaces the dead-letter insert.
    */
@@ -251,27 +318,30 @@ export function createPipeline({
     let state;
     try {
       state = await withTenant(runtimePool, tenantId, async (client) => {
+        if (evt.waId && evt.userId) await linkUserId(client, tenantId, evt, 'before');
         // Data-modifying CTEs are invisible to the rest of their own statement, so the history is a second query.
         const r = await client.query(
           `WITH upserted_contact AS (
-             INSERT INTO wa_contacts (tenant_id, wa_id, profile_name, last_user_msg_at)
-             VALUES ($1::uuid, $2, $3, NOW())
-             ON CONFLICT (tenant_id, wa_id) DO UPDATE
-             SET profile_name = COALESCE(EXCLUDED.profile_name, wa_contacts.profile_name), last_user_msg_at = NOW(), updated_at = NOW()
+             INSERT INTO wa_contacts (tenant_id, wa_id, wa_user_id, profile_name, last_user_msg_at, last_phone_number_id)
+             VALUES ($1::uuid, $2, CASE WHEN $2::text IS NULL THEN $8::text END, $3, NOW(), $9)
+             ON CONFLICT ${evt.waId ? '(tenant_id, wa_id)' : '(tenant_id, wa_user_id) WHERE wa_user_id IS NOT NULL'} DO UPDATE
+             SET last_phone_number_id = EXCLUDED.last_phone_number_id, profile_name = COALESCE(EXCLUDED.profile_name, wa_contacts.profile_name), last_user_msg_at = NOW(), updated_at = NOW()
              RETURNING id, tenant_id, bot_paused, paused_until
            ),
            inserted_msg AS (
-             INSERT INTO wa_messages (tenant_id, contact_id, wa_message_id, role, content, metadata)
-             SELECT uc.tenant_id, uc.id, $4, 'user', $5, $6::jsonb FROM upserted_contact uc
+             INSERT INTO wa_messages (tenant_id, contact_id, wa_message_id, role, content, metadata, sender_type, message_type)
+             SELECT uc.tenant_id, uc.id, $4, 'user', $5, $6::jsonb, 'customer', $7 FROM upserted_contact uc
              ON CONFLICT (tenant_id, wa_message_id) WHERE wa_message_id IS NOT NULL DO NOTHING RETURNING id
            )
            SELECT uc.id AS contact_id, (SELECT id FROM inserted_msg) IS NOT NULL AS is_new_message,
                   (uc.bot_paused AND (uc.paused_until IS NULL OR uc.paused_until > NOW())) AS should_pause_bot
            FROM upserted_contact uc`,
-          [tenantId, evt.waId, evt.profileName, evt.wamid, evt.textBody, JSON.stringify(evt.metadata ?? {})]
+          [tenantId, evt.waId ?? null, evt.profileName, evt.wamid, evt.textBody, JSON.stringify(evt.metadata ?? {}),
+            evt.messageType ?? (evt.kind === 'audio' ? 'audio' : 'text'), evt.userId ?? null, evt.phoneNumberId]
         );
         const row = r.rows[0];
-        if (!row || !row.is_new_message || row.should_pause_bot || evt.audioFailed || evt.noReply) return { ...row, claude_messages: [] };
+        if (row && evt.waId && evt.userId) await linkUserId(client, tenantId, evt, 'after');
+        if (!row || !row.is_new_message || row.should_pause_bot || evt.audioFailed || evt.noReply || evt.kind === 'other') return { ...row, claude_messages: [] };
 
         return { ...row, claude_messages: await loadClaudeHistory(client, tenantId, row.contact_id) };
       });
@@ -280,7 +350,7 @@ export function createPipeline({
       return;
     }
 
-    if (!state?.is_new_message || state.should_pause_bot || evt.noReply) return;
+    if (!state?.is_new_message || state.should_pause_bot || evt.noReply || evt.kind === 'other') return;
     await deliverReply(tenant, evt, state.contact_id, state.claude_messages, fail);
   }
 
@@ -289,7 +359,7 @@ export function createPipeline({
     const hist = await client.query(
       `SELECT role, content, metadata FROM (
          SELECT m.id, m.role, m.content, m.metadata, m.created_at FROM wa_messages m
-         WHERE m.tenant_id = $1::uuid AND m.contact_id = $2::uuid
+         WHERE m.tenant_id = $1::uuid AND m.contact_id = $2::uuid AND m.delivery_status IS DISTINCT FROM 'failed'
          ORDER BY m.created_at DESC, m.id DESC LIMIT 12
        ) sub ORDER BY created_at ASC, id ASC`,
       [tenantId, contactId]
@@ -329,7 +399,7 @@ export function createPipeline({
    * Answers a stored user message: the "please send text" fallback for an untranscribable voice note, otherwise
    * quota -> Claude -> WhatsApp -> save. Failures go to `fail`; a save_reply failure carries the delivered reply in
    * the event (`evt.reply`) so it can be saved later without sending again. Returns 'replied', 'fallback_sent',
-   * 'no_history', 'no_quota' or 'failed'. Also used by the retry worker.
+   * 'no_history', 'no_quota', 'bot_paused' or 'failed'. Also used by the retry worker.
    */
   async function deliverReply(tenant, evt, contactId, claudeMessages, fail = recordDeadLetter) {
     const tenantId = tenant.tenant_id;
@@ -338,7 +408,7 @@ export function createPipeline({
     if (evt.audioFailed) {
       let wamid;
       try {
-        wamid = await sendWhatsAppText(tenantId, evt.phoneNumberId, evt.waId, audioFallbackReply);
+        wamid = await sendWhatsAppText(tenantId, evt.phoneNumberId, evt, audioFallbackReply);
       } catch (err) {
         await fail(tenantId, evt, 'whatsapp_send', err, contactId);
         return 'failed';
@@ -378,9 +448,14 @@ export function createPipeline({
       return 'failed';
     }
 
+    // Claude takes seconds; a staff member may have taken over meanwhile. Their word wins and the reply is dropped.
     let outboundWamid;
     try {
-      outboundWamid = await sendWhatsAppText(tenantId, evt.phoneNumberId, evt.waId, cleanText);
+      if (await isPaused(tenantId, contactId)) {
+        await refundQuota(tenantId);
+        return 'bot_paused';
+      }
+      outboundWamid = await sendWhatsAppText(tenantId, evt.phoneNumberId, evt, cleanText);
     } catch (err) {
       await refundQuota(tenantId);
       await fail(tenantId, evt, 'whatsapp_send', err, contactId);
@@ -399,10 +474,16 @@ export function createPipeline({
     return 'replied';
   }
 
-  async function processStatus(status) {
+  /** Stores a delivery status. Returns false when no message or billing notice with that id exists (yet). */
+  async function processStatus({ phoneNumberId = null, ...status }) {
     const err = status.errors?.[0];
+    const { rows: [msg] } = await ingressPool.query(
+      'SELECT apply_wa_message_status($1, $2, $3, $4) AS found',
+      [phoneNumberId, status.id, status.status, err ? [err.code, err.title ?? err.message].filter(Boolean).join(' ') : null]
+    );
+    if (msg?.found) return true;
     const ts = Number(status.timestamp);
-    await ingressPool.query(
+    const { rows: [notice] } = await ingressPool.query(
       'SELECT * FROM apply_billing_notification_status($1, $2, $3::timestamptz, $4, $5, $6, $7::jsonb)',
       [
         status.id, status.status,
@@ -412,6 +493,7 @@ export function createPipeline({
         JSON.stringify(status)
       ]
     );
+    return notice?.matched === true;
   }
 
   return {
@@ -422,6 +504,8 @@ export function createPipeline({
     deliverReply,
     loadClaudeHistory,
     saveAssistantReply,
-    recordDeadLetter
+    recordDeadLetter,
+    // Used by the staff inbox (ingress/inbox.js).
+    sendWhatsAppText
   };
 }
