@@ -165,6 +165,7 @@ $$;
 DROP TRIGGER IF EXISTS trg_wa_messages_touch_contact ON wa_messages;
 CREATE TRIGGER trg_wa_messages_touch_contact AFTER INSERT ON wa_messages
     FOR EACH ROW EXECUTE FUNCTION wa_messages_touch_contact();
+REVOKE ALL ON FUNCTION wa_messages_touch_contact() FROM PUBLIC;
 
 -- Backfill for conversations that already exist.
 UPDATE wa_contacts c SET last_message_id = m.id, last_message_at = m.created_at
