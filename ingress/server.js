@@ -13,6 +13,7 @@ import { registerManualPaymentRoute } from './billing-manual.js';
 import { registerCheckoutRoutes } from './billing-checkout.js';
 import { createBillingNoticeSender } from './billing-notices.js';
 import { registerOnboardingRoute } from './onboarding.js';
+import { createAutomationRunner } from './automation-runner.js';
 import { createCampaignSender } from './campaign-sender.js';
 import { registerInboxRoutes, registerInboxAdminRoutes } from './inbox.js';
 import { createMailerFromEnv } from './lib/mailer.js';
@@ -211,11 +212,16 @@ const [fromHour, toHour] = (process.env.CAMPAIGN_HOURS || '8-20').split('-').map
 if (!(Number.isInteger(fromHour) && Number.isInteger(toHour) && fromHour >= 0 && fromHour < toHour && toHour <= 24)) throw new Error('CAMPAIGN_HOURS must look like 8-20');
 const campaignSender = createCampaignSender({ pool: runtimePool, sendWhatsAppMessage, plans: campaignPlans, fromHour, toHour });
 campaignSender.start();
+// Clients may send events only to these hosts and their subdomains.
+const eventHosts = (process.env.EVENT_HOSTS || 'pabbly.com').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
+const automationRunner = createAutomationRunner({ pool: runtimePool, sendWhatsAppMessage, plans: campaignPlans, fromHour, toHour, eventHosts });
+automationRunner.start();
 registerInboxRoutes(app, runtimePool, {
   campaigns: {
     getToken, sendWhatsAppMessage, graphVersion: GRAPH_API_VERSION, plans: campaignPlans, hours: [fromHour, toHour],
     priceXaf: Number(process.env.CAMPAIGN_PRICE_XAF) || null
   },
+  automation: { plans: campaignPlans, hours: [fromHour, toHour], eventHosts },
   sendWhatsAppText, sendWhatsAppFile, fetchWhatsAppFile, mailer, maxStoredBytes: Number(process.env.INBOX_FILES_MAX_MB || 1024) * 1024 * 1024
 });
 if (ADMIN_API_TOKEN) {
@@ -249,7 +255,7 @@ async function shutdown(signal) {
   console.log(`${signal} received, finishing ${queue.size()} queued event(s)`);
   server.close();
   server.closeIdleConnections();
-  await campaignSender.stop();
+  await Promise.all([campaignSender.stop(), automationRunner.stop()]);
   const drained = await queue.drain(Number(SHUTDOWN_TIMEOUT_MS));
   if (!drained) console.error(`stopped with ${queue.size()} event(s) unfinished`);
   await Promise.allSettled(pools.map((pool) => pool.end()));

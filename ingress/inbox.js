@@ -4,6 +4,7 @@ import { UUID_RE, createFailureLock, createRateLimiter, logSecurityEvent, requir
 import { INBOUND_TYPES, MAX_FILE_BYTES, cleanFileName, inspectUpload, serveFile } from './lib/inbox-files.js';
 import { registerInboxTools } from './inbox-tools.js';
 import { registerCampaignRoutes } from './campaigns.js';
+import { registerAutomationRoutes } from './automation.js';
 import {
   MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, clearSessionCookie, hashPassword, hashToken, newToken, readLanguage, readSessionToken,
   setLanguageCookie, setSessionCookie, verifyPassword
@@ -75,12 +76,12 @@ async function insertStaff(client, tenantId, { email, displayName, role }) {
  * Staff inbox API, used by public/inbox.html. The client (tenant) always comes from the session cookie, never from
  * the request, and every query runs under that tenant's RLS context.
  * sendWhatsAppFile and fetchWhatsAppFile (ingress/pipeline.js) send and open photos and documents.
- * campaigns: options for registerCampaignRoutes; without it the campaign routes do not exist.
+ * campaigns, automation: options for registerCampaignRoutes and registerAutomationRoutes; without them those routes do not exist.
  * maxStoredBytes: files kept per client; past it, files still open but are no longer saved.
  * mailer (ingress/lib/mailer.js) sends password reset codes; without it "Forgot password" is off.
  */
 export function registerInboxRoutes(app, runtimePool, {
-  sendWhatsAppText, sendWhatsAppFile, fetchWhatsAppFile, mailer = null, maxStoredBytes = 1024 ** 3, campaigns = null
+  sendWhatsAppText, sendWhatsAppFile, fetchWhatsAppFile, mailer = null, maxStoredBytes = 1024 ** 3, campaigns = null, automation = null
 }) {
   const ipLimiter = createRateLimiter({ windowMs: 60_000, max: 1200, name: 'inbox-ip' });
   const loginIpLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: 60, name: 'inbox-login-ip' });
@@ -349,6 +350,7 @@ export function registerInboxRoutes(app, runtimePool, {
   const helpers = { staff, managers, idParam, handle, inTenant, audit };
   registerInboxTools(router, helpers);
   if (campaigns) registerCampaignRoutes(router, helpers, campaigns);
+  if (automation) registerAutomationRoutes(router, helpers, automation);
 
   // ---------------------------------------------------------------- staff reply
   /**
