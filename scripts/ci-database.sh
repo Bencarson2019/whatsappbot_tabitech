@@ -63,7 +63,6 @@ migrate again
 run <<'SQL'
 CREATE ROLE wa_dlq_app LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE IN ROLE wa_dlq_worker PASSWORD 'test';
 GRANT CONNECT ON DATABASE whatsappbot TO wa_dlq_app;
-GRANT SELECT, INSERT, UPDATE ON wa_contacts, wa_messages, wa_dead_letters TO wa_bot_runtime;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO wa_bot_runtime;
 GRANT SELECT, INSERT ON tenants, wa_phone_numbers TO wa_admin;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO wa_admin;

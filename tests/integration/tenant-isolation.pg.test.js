@@ -192,6 +192,7 @@ test("client A cannot add, change or attach to client B's rows", { skip }, async
   await assert.rejects(asA('UPDATE wa_contacts SET tenant_id = $1 WHERE id = $2', [T.b.id, T.a.contact]), /row-level security/);
   await assert.rejects(asA('UPDATE tenants SET plan_code = $1', ['pro']), /permission denied/);
   await assert.rejects(asA('DELETE FROM wa_messages'), /permission denied/);
+  await assert.rejects(asA("UPDATE wa_messages SET content = 'rewritten'"), /permission denied/);
 });
 
 test("the portal shows one client's data and cannot touch another's contact", { skip }, async (t) => {
