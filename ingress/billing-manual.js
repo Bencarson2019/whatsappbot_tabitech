@@ -1,5 +1,5 @@
 import express from 'express';
-import { UUID_RE, requireBearer } from './lib/security.js';
+import { UUID_RE, createRateLimiter, requireBearer } from './lib/security.js';
 import { PLAN_QUOTAS } from './billing-webhook.js';
 
 const REFERENCE_RE = /^[\p{L}\p{N} ._/#:-]{3,80}$/u;
@@ -10,7 +10,10 @@ const REFERENCE_RE = /^[\p{L}\p{N} ._/#:-]{3,80}$/u;
  *   POST /api/admin/tenants/:id/manual-payment  { plan_code, reference }
  * @param pool billing pool (wa_billing_webhook member)
  */
-export function registerManualPaymentRoute(app, pool, { limiter, getToken = () => process.env.ADMIN_API_TOKEN }) {
+export function registerManualPaymentRoute(app, pool, {
+  limiter = createRateLimiter({ windowMs: 60_000, max: 30, name: 'manual-payment' }),
+  getToken = () => process.env.ADMIN_API_TOKEN
+} = {}) {
   app.post('/api/admin/tenants/:id/manual-payment', limiter, requireBearer(getToken), express.json({ limit: '4kb' }), async (req, res) => {
     const tenantId = req.params.id.toLowerCase();
     const plan = req.body?.plan_code;

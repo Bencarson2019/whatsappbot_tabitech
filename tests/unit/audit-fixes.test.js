@@ -188,7 +188,7 @@ test('pay pages allow the redirect to the payment provider, and errors are in bo
 test('manual payment: needs the token, a plan and a reference; duplicates are 409', async () => {
   let reply = { applied: true, subscription_status: 'active', plan_code: 'starter' };
   const pool = fakePool((sql) => (sql.includes('apply_billing_transition') ? [reply] : [{ paid_through: '2027-01-23' }]));
-  await serve((app) => registerManualPaymentRoute(app, pool, { limiter: (_q, _r, n) => n(), getToken: () => 'tok' }), async (base) => {
+  await serve((app) => registerManualPaymentRoute(app, pool, { getToken: () => 'tok' }), async (base) => {
     const post = (body, auth = 'Bearer tok') => fetch(`${base}/api/admin/tenants/${TENANT}/manual-payment`, {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: auth }, body: JSON.stringify(body)
     });
@@ -201,4 +201,7 @@ test('manual payment: needs the token, a plan and a reference; duplicates are 40
     reply = { applied: false, reason: 'duplicate_event' };
     assert.equal((await post({ plan_code: 'starter', reference: 'Reçu 42' })).status, 409);
   });
+    let status;
+    for (let i = 0; i < 30 && status !== 429; i += 1) ({ status } = await post({ plan_code: 'starter' }));
+    assert.equal(status, 429);
 });
