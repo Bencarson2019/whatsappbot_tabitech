@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import express from 'express';
 import { UUID_RE, createFailureLock, createRateLimiter, logSecurityEvent, requireBearer, withTenant } from './lib/security.js';
+import { INBOUND_TYPES, MAX_FILE_BYTES, cleanFileName, inspectUpload, serveFile } from './lib/inbox-files.js';
+import { registerInboxTools } from './inbox-tools.js';
 import {
   MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, clearSessionCookie, hashPassword, hashToken, newToken, readLanguage, readSessionToken,
   setLanguageCookie, setSessionCookie, verifyPassword
@@ -8,22 +10,28 @@ import {
 
 const ROLES = ['owner', 'manager', 'agent'];
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-const FILTERS = ['all', 'needs_person', 'unread'];
+const FILTERS = ['all', 'needs_person', 'mine', 'unread'];
 const MAX_TEXT = 4096; // WhatsApp's limit for a text message
+const MAX_CAPTION = 1024;
 const PAGE = 30;
 const THREAD_PAGE = 50;
 const INVITE_HOURS = 72;
+const MEDIA_DAYS = 7; // Meta deletes a customer's file after that
 
 // Someone has to act: the bot handed over, or the conversation is with staff and the customer wrote again.
 const PAUSED = '(c.bot_paused AND (c.paused_until IS NULL OR c.paused_until > NOW()))';
 const UNREAD = '(c.last_user_msg_at IS NOT NULL AND (c.staff_read_at IS NULL OR c.staff_read_at < c.last_user_msg_at))';
 const NEEDS_PERSON = `(${PAUSED} AND (c.paused_reason IS DISTINCT FROM 'staff_takeover' OR ${UNREAD}))`;
+// Whoever has the conversation is alerted; colleagues are not.
+const mine = (param) => `(${PAUSED} AND c.paused_by_user_id = ${param}::uuid)`;
+const needsMe = (param) => `(${NEEDS_PERSON} AND (c.paused_by_user_id IS NULL OR c.paused_by_user_id = ${param}::uuid))`;
 // 24 hours after the customer's last message Meta only accepts templates. One minute of margin for the send itself.
 const WINDOW_OPEN = `COALESCE(c.last_user_msg_at > NOW() - INTERVAL '23 hours 59 minutes', FALSE)`;
 
 const CONVERSATION = `c.id, c.profile_name, c.wa_id, c.last_message_at, ${PAUSED} AS with_staff, ${NEEDS_PERSON} AS needs_person,
   ${UNREAD} AS unread, ${WINDOW_OPEN} AS can_reply, c.last_user_msg_at + INTERVAL '24 hours' AS window_ends_at,
-  c.last_phone_number_id IS NOT NULL AS has_number, taker.display_name AS taken_over_by`;
+  c.last_phone_number_id IS NOT NULL AS has_number, taker.display_name AS taken_over_by, CASE WHEN ${PAUSED} THEN c.paused_by_user_id END AS assigned_to,
+  ARRAY(SELECT cl.label_id FROM wa_contact_labels cl WHERE cl.contact_id = c.id AND cl.tenant_id = c.tenant_id) AS label_ids`;
 const TAKER_JOIN = 'LEFT JOIN portal_users taker ON taker.id = c.paused_by_user_id AND taker.tenant_id = c.tenant_id';
 const SENDER = `COALESCE(m.sender_type, CASE m.role WHEN 'user' THEN 'customer' ELSE 'bot' END)`;
 
@@ -64,14 +72,19 @@ async function insertStaff(client, tenantId, { email, displayName, role }) {
 /**
  * Staff inbox API, used by public/inbox.html. The client (tenant) always comes from the session cookie, never from
  * the request, and every query runs under that tenant's RLS context.
+ * sendWhatsAppFile and fetchWhatsAppFile (ingress/pipeline.js) send and open photos and documents.
+ * maxStoredBytes: files kept per client; past it, files still open but are no longer saved.
  * mailer (ingress/lib/mailer.js) sends password reset codes; without it "Forgot password" is off.
  */
-export function registerInboxRoutes(app, runtimePool, { sendWhatsAppText, mailer = null }) {
+export function registerInboxRoutes(app, runtimePool, {
+  sendWhatsAppText, sendWhatsAppFile, fetchWhatsAppFile, mailer = null, maxStoredBytes = 1024 ** 3
+}) {
   const ipLimiter = createRateLimiter({ windowMs: 60_000, max: 1200, name: 'inbox-ip' });
   const loginIpLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: 60, name: 'inbox-login-ip' });
   // Per login, not per IP: a client's staff often share one address, so one person's mistakes must not lock out the rest.
   const loginLock = createFailureLock();
   const userLimiter = createRateLimiter({ windowMs: 60_000, max: 240, name: 'inbox-user', keyFn: (req) => req.staff.user_id });
+  const fileLimiter = createRateLimiter({ windowMs: 60_000, max: 60, name: 'inbox-file', keyFn: (req) => req.staff.user_id });
   const json = express.json({ limit: '32kb' });
   const router = express.Router();
 
@@ -217,7 +230,8 @@ export function registerInboxRoutes(app, runtimePool, { sendWhatsAppText, mailer
     const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
     const digits = q.replace(/[\s+()-]/g, '');
     const phoneLike = /^\d{3,}$/.test(digits) ? `%${digits}%` : null;
-    const where = { all: 'TRUE', needs_person: NEEDS_PERSON, unread: UNREAD }[filter];
+    const where = { all: 'TRUE', needs_person: needsMe('$7'), mine: mine('$7'), unread: UNREAD }[filter];
+    const label = UUID_RE.test(String(req.query.label ?? '')) ? req.query.label : null;
 
     const data = await inTenant(req, async (client) => {
       // Milliseconds are what the cursor carries (JS dates), so rows are ordered and compared at that precision.
@@ -226,14 +240,18 @@ export function registerInboxRoutes(app, runtimePool, { sendWhatsAppText, mailer
          FROM wa_contacts c ${TAKER_JOIN}
          LEFT JOIN wa_messages m ON m.id = c.last_message_id AND m.tenant_id = c.tenant_id
          WHERE c.tenant_id = $1::uuid AND c.last_message_at IS NOT NULL AND ${where}
+           AND $7::uuid IS NOT NULL -- always true; every parameter must appear in the query
+           AND ($8::uuid IS NULL OR EXISTS (
+             SELECT 1 FROM wa_contact_labels f WHERE f.contact_id = c.id AND f.tenant_id = c.tenant_id AND f.label_id = $8::uuid))
            AND ($2 = '' OR c.profile_name ILIKE $3 OR c.wa_id LIKE $4)
            AND ($5::timestamptz IS NULL OR (date_trunc('milliseconds', c.last_message_at), c.id) < ($5::timestamptz, $6::uuid))
          ORDER BY date_trunc('milliseconds', c.last_message_at) DESC, c.id DESC LIMIT ${PAGE + 1}`,
-        [req.staff.tenant_id, q, like, phoneLike, beforeAt ?? null, beforeId ?? null]
+        [req.staff.tenant_id, q, like, phoneLike, beforeAt ?? null, beforeId ?? null, req.staff.user_id, label]
       );
       const counts = (await client.query(
-        `SELECT count(*) FILTER (WHERE ${NEEDS_PERSON})::int AS needs_person, count(*) FILTER (WHERE ${UNREAD})::int AS unread
-         FROM wa_contacts c WHERE c.tenant_id = $1::uuid AND c.last_message_at IS NOT NULL`, [req.staff.tenant_id]
+        `SELECT count(*) FILTER (WHERE ${needsMe('$2')})::int AS needs_person, count(*) FILTER (WHERE ${UNREAD})::int AS unread,
+                count(*) FILTER (WHERE ${mine('$2')})::int AS mine
+         FROM wa_contacts c WHERE c.tenant_id = $1::uuid AND c.last_message_at IS NOT NULL`, [req.staff.tenant_id, req.staff.user_id]
       )).rows[0];
       return { rows, counts };
     });
@@ -258,13 +276,22 @@ export function registerInboxRoutes(app, runtimePool, { sendWhatsAppText, mailer
                 CASE WHEN m.delivery_status = 'sending' AND m.created_at < NOW() - INTERVAL '2 minutes' THEN 'unknown'
                      ELSE m.delivery_status END AS delivery_status,
                 COALESCE((m.metadata->>'transcription_failed')::boolean, FALSE) AS transcription_failed,
-                u.display_name AS staff_name
+                u.display_name AS staff_name,
+                CASE WHEN f.message_id IS NOT NULL OR (m.metadata ? 'media_id' AND m.created_at > NOW() - INTERVAL '${MEDIA_DAYS} days') THEN 'ready'
+                     WHEN m.metadata ? 'media_id' THEN 'expired' END AS file,
+                split_part(COALESCE(f.mime_type, m.metadata->>'mime_type'), ';', 1) AS mime_type
          FROM wa_messages m LEFT JOIN portal_users u ON u.id = m.sent_by_user_id AND u.tenant_id = m.tenant_id
+         LEFT JOIN wa_message_media f ON f.message_id = m.id AND f.tenant_id = m.tenant_id
          WHERE m.tenant_id = $1::uuid AND m.contact_id = $2::uuid AND ($3::bigint IS NULL OR m.id < $3::bigint)
          ORDER BY m.id DESC LIMIT ${THREAD_PAGE + 1}`,
         [req.staff.tenant_id, req.params.id, before]
       );
-      return { conversation, messages: rows.slice(0, THREAD_PAGE).reverse(), has_more: rows.length > THREAD_PAGE };
+      const notes = (await client.query(
+        `SELECT n.id, n.body, n.created_at, n.author_user_id AS author_id, u.display_name AS author
+         FROM wa_contact_notes n LEFT JOIN portal_users u ON u.id = n.author_user_id AND u.tenant_id = n.tenant_id
+         WHERE n.tenant_id = $1::uuid AND n.contact_id = $2::uuid ORDER BY n.created_at DESC, n.id LIMIT 50`, [req.staff.tenant_id, req.params.id]
+      )).rows;
+      return { conversation, notes, messages: rows.slice(0, THREAD_PAGE).reverse(), has_more: rows.length > THREAD_PAGE };
     });
     return data ? res.json(data) : res.status(404).json({ error: 'not_found' });
   }));
@@ -294,30 +321,58 @@ export function registerInboxRoutes(app, runtimePool, { sendWhatsAppText, mailer
     'bot_paused = FALSE, paused_until = NULL, paused_reason = NULL, paused_by_user_id = NULL, staff_read_at = NOW()'));
   router.post('/conversations/:id/read', ...staff, idParam, updateContact(null, 'staff_read_at = NOW()'));
 
-  // ---------------------------------------------------------------- staff reply
-  // The message is stored as 'sending' before Meta is called, so a crash can never hide a message that may have gone
-  // out. An answer from Meta settles it; no answer leaves 'unknown', which is shown to staff and never re-sent for them.
-  router.post('/conversations/:id/messages', ...staff, idParam, json, handle(async (req, res) => {
-    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
-    const clientRef = req.body?.client_ref;
-    if (!text || text.length > MAX_TEXT || !UUID_RE.test(String(clientRef))) return res.status(400).json({ error: 'bad_request' });
-    const { tenant_id: tenantId, user_id: userId } = req.staff;
+  // Gives the conversation to a colleague, or (user_id null) back to whoever is free. The bot stays paused either way.
+  router.post('/conversations/:id/assign', ...staff, idParam, json, handle(async (req, res) => {
+    const userId = req.body?.user_id ?? null;
+    if (userId !== null && !UUID_RE.test(String(userId))) return res.status(400).json({ error: 'bad_request' });
+    const args = [req.staff.tenant_id, req.params.id];
+    const conversation = await inTenant(req, async (client) => {
+      if (userId && !(await client.query('SELECT 1 FROM portal_users WHERE tenant_id = $1::uuid AND id = $2::uuid AND is_active', [args[0], userId])).rows[0]) return null;
+      // Unread again for someone else, so it shows up as theirs to handle.
+      const { rowCount } = await client.query(
+        `UPDATE wa_contacts c SET bot_paused = TRUE, paused_until = NULL, paused_by_user_id = $3::uuid, updated_at = NOW(),
+                paused_reason = CASE WHEN $3::uuid IS NULL THEN 'staff_released' ELSE 'staff_takeover' END,
+                staff_read_at = CASE WHEN $3::uuid = $4::uuid THEN NOW() END
+         WHERE c.tenant_id = $1::uuid AND c.id = $2::uuid`, [...args, userId, req.staff.user_id]
+      );
+      if (!rowCount) return null;
+      return (await client.query(`SELECT ${CONVERSATION} FROM wa_contacts c ${TAKER_JOIN} WHERE c.tenant_id = $1::uuid AND c.id = $2::uuid`, args)).rows[0];
+    });
+    if (!conversation) return res.status(404).json({ error: 'not_found' });
+    audit('conversation_assigned', req, { contact_id: req.params.id, target_user_id: userId });
+    return res.json({ conversation });
+  }));
 
+  registerInboxTools(router, { staff, managers, idParam, handle, inTenant, audit });
+
+  // ---------------------------------------------------------------- staff reply
+  /**
+   * Stores the message as 'sending' before Meta is called, so a crash can never hide a message that may have gone out.
+   * An answer from Meta settles it; no answer leaves 'unknown', which is shown to staff and never re-sent for them.
+   * seenAssignee: who had the conversation on the sender's screen. If a colleague took it since, nothing is sent, so
+   * two people never answer the same customer without knowing.
+   */
+  async function sendAsStaff(req, res, { clientRef, seenAssignee, content, type = 'text', file = null, send }) {
+    const { tenant_id: tenantId, user_id: userId } = req.staff;
     const prepared = await inTenant(req, async (client) => {
       const contact = (await client.query(
-        `SELECT c.wa_id, c.wa_user_id, c.last_phone_number_id, ${WINDOW_OPEN} AS can_reply
+        `SELECT c.wa_id, c.wa_user_id, c.last_phone_number_id, ${WINDOW_OPEN} AS can_reply, CASE WHEN ${PAUSED} THEN c.paused_by_user_id END AS assigned_to
          FROM wa_contacts c WHERE c.tenant_id = $1::uuid AND c.id = $2::uuid FOR UPDATE`, [tenantId, req.params.id]
       )).rows[0];
       if (!contact) return { status: 404, error: 'not_found' };
+      const sentBefore = (await client.query('SELECT 1 FROM wa_messages WHERE tenant_id = $1::uuid AND client_ref = $2::uuid', [tenantId, clientRef])).rows[0];
+      if (sentBefore) return { duplicate: true };
+      if (contact.assigned_to && contact.assigned_to !== userId && contact.assigned_to !== seenAssignee) return { status: 409, error: 'assigned_elsewhere' };
       if (!contact.can_reply) return { status: 409, error: 'window_closed' };
       if (!contact.last_phone_number_id) return { status: 409, error: 'no_number' };
       const message = (await client.query(
-        `INSERT INTO wa_messages (tenant_id, contact_id, role, content, sender_type, sent_by_user_id, client_ref, delivery_status)
-         VALUES ($1::uuid, $2::uuid, 'assistant', $3, 'staff', $4::uuid, $5::uuid, 'sending')
+        `INSERT INTO wa_messages (tenant_id, contact_id, role, content, sender_type, sent_by_user_id, client_ref, delivery_status, message_type)
+         VALUES ($1::uuid, $2::uuid, 'assistant', $3, 'staff', $4::uuid, $5::uuid, 'sending', $6)
          ON CONFLICT (tenant_id, client_ref) WHERE client_ref IS NOT NULL DO NOTHING RETURNING id`,
-        [tenantId, req.params.id, text, userId, clientRef]
+        [tenantId, req.params.id, content, userId, clientRef, type]
       )).rows[0];
       if (!message) return { duplicate: true };
+      if (file) await storeFile(client, tenantId, message.id, file);
       // Replying is taking over: the bot must not answer the same customer at the same time.
       await client.query(`UPDATE wa_contacts c SET ${TAKE_OVER}, updated_at = NOW() WHERE c.tenant_id = $1::uuid AND c.id = $2::uuid`,
         [tenantId, req.params.id, userId]);
@@ -331,10 +386,10 @@ export function registerInboxRoutes(app, runtimePool, { sendWhatsAppText, mailer
     let error = null;
     try {
       const { contact } = prepared;
-      wamid = await sendWhatsAppText(tenantId, contact.last_phone_number_id, { waId: contact.wa_id, userId: contact.wa_user_id }, text);
+      wamid = await send(tenantId, contact.last_phone_number_id, { waId: contact.wa_id, userId: contact.wa_user_id });
     } catch (err) {
       // A 4xx is a clear refusal. A timeout or a 5xx may still have been delivered.
-      const refused = (err.status >= 400 && err.status < 500) || err.name === 'TokenError';
+      const refused = err.notSent || (err.status >= 400 && err.status < 500) || err.name === 'TokenError';
       status = refused ? 'failed' : 'unknown';
       error = String(err.message).slice(0, 300);
       console.error('staff reply not confirmed', { tenantId, messageId: prepared.id, status, error });
@@ -343,8 +398,74 @@ export function registerInboxRoutes(app, runtimePool, { sendWhatsAppText, mailer
       `UPDATE wa_messages SET wa_message_id = $3, delivery_status = $4, delivery_error = $5, status_updated_at = NOW()
        WHERE tenant_id = $1::uuid AND id = $2`, [tenantId, prepared.id, wamid, status, error]
     ));
-    audit('staff_reply', req, { contact_id: req.params.id, status });
+    audit('staff_reply', req, { contact_id: req.params.id, status, type });
     return res.json({ ok: status === 'sent', delivery_status: status });
+  }
+
+  router.post('/conversations/:id/messages', ...staff, idParam, json, handle(async (req, res) => {
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    const clientRef = req.body?.client_ref;
+    if (!text || text.length > MAX_TEXT || !UUID_RE.test(String(clientRef))) return res.status(400).json({ error: 'bad_request' });
+    return sendAsStaff(req, res, {
+      clientRef, seenAssignee: req.body?.seen_assignee, content: text, send: (tenantId, from, to) => sendWhatsAppText(tenantId, from, to, text)
+    });
+  }));
+
+  // ---------------------------------------------------------------- photos and documents
+  /** Saves a file with its message unless the client's storage is full. */
+  async function storeFile(client, tenantId, messageId, { buffer, mimeType, fileName }) {
+    await client.query(
+      `INSERT INTO wa_message_media (message_id, tenant_id, mime_type, file_name, data)
+       SELECT $2, $1::uuid, $3, $4, $5
+       WHERE (SELECT COALESCE(sum(size_bytes), 0) FROM wa_message_media WHERE tenant_id = $1::uuid) + $6 <= $7
+       ON CONFLICT DO NOTHING`, [tenantId, messageId, mimeType, fileName || null, buffer, buffer.length, maxStoredBytes]
+    );
+  }
+
+  const header = (req, name) => {
+    try { return decodeURIComponent(req.get(name) ?? '').trim(); } catch { return null; }
+  };
+  // The file is the request body; its name, caption and ids come in headers, which are not written to access logs.
+  router.post('/conversations/:id/files', ...staff, fileLimiter, idParam, express.raw({ type: () => true, limit: MAX_FILE_BYTES }), handle(async (req, res) => {
+    const caption = header(req, 'x-caption');
+    const clientRef = req.get('x-client-ref');
+    if (!Buffer.isBuffer(req.body) || !req.body.length || caption === null || caption.length > MAX_CAPTION || !UUID_RE.test(String(clientRef))) {
+      return res.status(400).json({ error: 'bad_request' });
+    }
+    const fileName = cleanFileName(header(req, 'x-file-name')) || 'file';
+    const { error, kind, mimeType } = inspectUpload(req.body, fileName);
+    if (error) return res.status(error === 'file_too_large' ? 413 : 415).json({ error });
+    const file = { kind, buffer: req.body, mimeType, fileName, caption };
+    const content = [{ image: '[photo]', video: '[video]', document: '[document]' }[kind], kind === 'document' ? fileName : '', caption].filter(Boolean).join(' ');
+    return sendAsStaff(req, res, {
+      clientRef, seenAssignee: req.get('x-seen-assignee'), content, type: kind, file, send: (tenantId, from, to) => sendWhatsAppFile(tenantId, from, to, file)
+    });
+  }));
+
+  router.get('/messages/:messageId/file', ...staff, fileLimiter, handle(async (req, res) => {
+    const { messageId } = req.params;
+    const tenantId = req.staff.tenant_id;
+    if (!/^\d{1,18}$/.test(messageId)) return res.status(404).json({ error: 'not_found' });
+    const row = await inTenant(req, async (client) => (await client.query(
+      `SELECT f.data, f.mime_type, COALESCE(f.file_name, m.metadata->>'file_name') AS file_name, m.metadata->>'media_id' AS media_id
+       FROM wa_messages m LEFT JOIN wa_message_media f ON f.message_id = m.id AND f.tenant_id = m.tenant_id
+       WHERE m.tenant_id = $1::uuid AND m.id = $2`, [tenantId, messageId]
+    )).rows[0]);
+    if (!row || !(row.data || row.media_id)) return res.status(404).json({ error: 'not_found' });
+    if (row.data) return serveFile(req, res, { data: row.data, mimeType: row.mime_type, fileName: row.file_name });
+
+    let file;
+    try {
+      file = await fetchWhatsAppFile(tenantId, row.media_id, { maxBytes: MAX_FILE_BYTES, allowedTypes: INBOUND_TYPES });
+    } catch (err) {
+      console.error('customer file not opened', { tenantId, messageId, error: err.message });
+      // A document opens in its own tab, so a person may read this answer.
+      return res.status(502).type('text/plain').send("Le fichier n'a pas pu être ouvert. / The file could not be opened.");
+    }
+    // No database connection is held while Meta is slow. A failed save only means the next view asks Meta again.
+    await inTenant(req, (client) => storeFile(client, tenantId, messageId, { ...file, fileName: row.file_name }))
+      .catch((err) => console.error('customer file not saved', { tenantId, messageId, error: err.message }));
+    return serveFile(req, res, { data: file.buffer, mimeType: file.mimeType, fileName: row.file_name });
   }));
 
   // ---------------------------------------------------------------- staff logins (owner, manager)
@@ -395,6 +516,13 @@ export function registerInboxRoutes(app, runtimePool, { sendWhatsAppText, mailer
               sessions_valid_from = CASE WHEN $4 = FALSE THEN clock_timestamp() ELSE sessions_valid_from END
        WHERE tenant_id = $1::uuid AND id = $2::uuid`, [req.staff.tenant_id, req.params.id, role, isActive]
     );
+    // Conversations of someone who no longer has access go back to the team.
+    if (isActive === false) {
+      await client.query(
+        `UPDATE wa_contacts SET paused_by_user_id = NULL, paused_reason = 'staff_released', updated_at = NOW()
+         WHERE tenant_id = $1::uuid AND paused_by_user_id = $2::uuid AND bot_paused`, [req.staff.tenant_id, req.params.id]
+      );
+    }
     audit('staff_changed', req, { target_user_id: req.params.id, role, is_active: isActive });
     return { ok: true };
   }));

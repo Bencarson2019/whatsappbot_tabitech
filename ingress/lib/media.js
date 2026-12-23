@@ -54,8 +54,8 @@ async function readCapped(res, maxBytes) {
 /**
  * Downloads an inbound WhatsApp media asset in two steps: GET /<media-id> (with phone_number_id, so Graph refuses
  * media that belongs to another business number) for a short-lived URL, then GET that URL with the bearer token.
- * Enforces a size cap, an audio content-type allowlist, a host allowlist for the token, a timeout and the sha256
- * Meta reports. Returns { buffer, mimeType }. The bytes stay in memory only; callers must not persist them.
+ * Enforces a size cap, a content-type allowlist (audio unless allowedTypes says otherwise), a host allowlist for the token, a timeout and the sha256
+ * Meta reports. Returns { buffer, mimeType }. Voice notes stay in memory only; the inbox stores files it shows (db/15).
  */
 export async function downloadWhatsAppMedia({
   mediaId,
