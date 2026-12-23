@@ -178,6 +178,7 @@ a.link { text-decoration: none; }
 .cards .card { margin: 0; min-width: 0; }
 .cards .card > button, .cards .card > a.button { margin-right: .4rem; }
 #team { display: block; }
+.card p > a:not(.button) { color: var(--accent); }
 .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .row > select, .row > input, .row > label, .row > strong { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
 .row > button { align-self: flex-end; margin-bottom: .8rem; }
