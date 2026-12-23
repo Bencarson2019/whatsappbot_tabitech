@@ -96,6 +96,7 @@ export function createRateLimiter({ windowMs, max, name, keyFn = (req) => req.ip
 /** Runs fn inside BEGIN / set_config(app.current_tenant_id, local) / COMMIT on one pooled connection. */
 export async function withTenant(pool, tenantId, fn) {
   const client = await pool.connect();
+  let broken = null;
   try {
     await client.query('BEGIN');
     await client.query("SELECT set_config('app.current_tenant_id', $1::text, true)", [tenantId]);
@@ -103,9 +104,10 @@ export async function withTenant(pool, tenantId, fn) {
     await client.query('COMMIT');
     return result;
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
+    // A connection that cannot roll back may still be inside this tenant's transaction: destroy it, never reuse it.
+    await client.query('ROLLBACK').catch((rollbackErr) => { broken = rollbackErr; });
     throw err;
   } finally {
-    client.release();
+    client.release(broken ?? undefined);
   }
 }

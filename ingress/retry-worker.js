@@ -16,6 +16,7 @@ const {
   GRAPH_API_VERSION = 'v26.0',
   ANTHROPIC_API_KEY,
   ANTHROPIC_MODEL = 'claude-sonnet-5-5',
+  ANTHROPIC_EFFORT = 'low', // empty = not sent, for older models that reject it
   MAX_AUDIO_BYTES = String(2 * 1024 * 1024),
   MEDIA_TIMEOUT_MS = '15000',
   MEDIA_HOST_ALLOWLIST,
@@ -54,7 +55,7 @@ const config = {
 
 // One login (wa_dlq_worker). It claims rows through claim_wa_dead_letters() and does everything else under the
 // row's tenant RLS context, through PgBouncer in transaction mode like the app.
-const pool = new pg.Pool({ connectionString: DLQ_DATABASE_URL, max: config.concurrency + 2 });
+const pool = new pg.Pool({ connectionString: DLQ_DATABASE_URL, max: config.concurrency + 2, connectionTimeoutMillis: 10_000 });
 pool.on('error', (err) => console.error('dlq: idle pg client error', err.message));
 
 const transcriber = createTranscriberFromEnv(env);
@@ -72,6 +73,7 @@ const pipeline = createPipeline({
     graphVersion: GRAPH_API_VERSION,
     anthropicApiKey: ANTHROPIC_API_KEY,
     anthropicModel: ANTHROPIC_MODEL,
+    anthropicEffort: ANTHROPIC_EFFORT,
     fetchTimeoutMs: 20_000,
     mediaTimeoutMs: Number(MEDIA_TIMEOUT_MS),
     maxAudioBytes: Number(MAX_AUDIO_BYTES),

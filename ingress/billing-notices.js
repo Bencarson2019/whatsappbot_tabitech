@@ -75,8 +75,9 @@ export function createBillingNoticeSender({ pool, checkout, fetchImpl = fetch, c
       if (res.ok) wamid = body?.messages?.[0]?.id ?? null;
       if (!wamid) {
         error = `WhatsApp API ${res.status}: ${body?.error?.message ?? 'no message id'}`;
-        // 4xx other than rate limits will not fix themselves (bad number, template not approved, ...).
-        permanent = res.status >= 400 && res.status < 500 && res.status !== 429;
+        // 4xx will not fix themselves (bad number, template not approved, ...), except rate limits and our own token
+        // being refused: that would close every notice due today.
+        permanent = res.status >= 400 && res.status < 500 && ![401, 403, 429].includes(res.status);
       }
     } catch (err) {
       error = `WhatsApp API unreachable: ${err.message}`;

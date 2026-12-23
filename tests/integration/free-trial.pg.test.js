@@ -173,5 +173,7 @@ test('migration on existing trials: 14 days from creation, at least 3 days from 
   const first = await tenant(old);
   assert.deepEqual(first.billing_period_end, first.trial_ends_at);
   await admin.query(sql);
+  // 11 brings back its older rollover, so 14 must follow it, as the README says.
+  await admin.query(await readFile(new URL('../../db/14_billing_fixes.sql', import.meta.url), 'utf8'));
   assert.deepEqual((await tenant(old)).trial_ends_at, first.trial_ends_at);
 });

@@ -28,6 +28,9 @@ export function registerOnboardingRoute(app, adminPool, { limiter = createRateLi
       const billingEmail = body.billing_email == null || body.billing_email === '' ? null : str(body.billing_email, 254);
       const billingLanguage = body.billing_language ?? 'fr';
 
+      if (phoneNumberId && displayPhone && phoneNumberId.replace(/\D/g, '') === displayPhone.replace(/\D/g, '')) {
+        return res.status(400).json({ error: 'phone_number_id must be the ID Meta shows under API Setup, not the phone number' });
+      }
       if (!businessName || !phoneNumberId || !displayPhone || !systemPrompt ||
           !Object.hasOwn(PLAN_QUOTAS, planCode) || !ONBOARD_STATUSES.includes(status) ||
           (billingWaId !== null && !/^[1-9][0-9]{7,14}$/.test(billingWaId)) ||
@@ -38,13 +41,14 @@ export function registerOnboardingRoute(app, adminPool, { limiter = createRateLi
 
       let client;
       try {
+        // An 'active' tenant gets one full month from today, then must pay (db/14_billing_fixes.sql).
         // A 'trialing' tenant gets its 14-day trial_ends_at from the trigger in db/11_free_trial_end.sql.
         client = await adminPool.connect();
         await client.query('BEGIN');
         const tenant = (await client.query(
           `INSERT INTO tenants (business_name, plan_code, subscription_status, system_prompt, monthly_ai_reply_quota, ai_replies_used,
-                                billing_contact_wa_id, billing_email, billing_language)
-           VALUES ($1,$2,$3,$4,$5,0,$6,$7,$8)
+                                billing_contact_wa_id, billing_email, billing_language, billing_period_start, billing_period_end)
+           VALUES ($1,$2,$3,$4,$5,0,$6,$7,$8, NOW(), NOW() + INTERVAL '1 month')
            RETURNING id, business_name, plan_code, subscription_status, monthly_ai_reply_quota, billing_contact_wa_id, billing_email, billing_language,
                      trial_ends_at`,
           [businessName, planCode, status, systemPrompt, PLAN_QUOTAS[planCode], billingWaId, billingEmail, billingLanguage]
@@ -57,7 +61,8 @@ export function registerOnboardingRoute(app, adminPool, { limiter = createRateLi
         await client.query('COMMIT');
 
         // Smoke check after commit; only booleans are returned so no tenant data (e.g. system_prompt) leaks.
-        const route = (await adminPool.query('SELECT tenant_id, has_quota FROM resolve_wa_tenant($1) LIMIT 1', [phone.phone_number_id])).rows[0];
+        const route = (await adminPool.query('SELECT tenant_id, has_quota FROM resolve_wa_tenant($1) LIMIT 1', [phone.phone_number_id])
+          .catch((err) => { console.error('onboarding smoke check failed', err.message); return { rows: [] }; })).rows[0];
         console.info(JSON.stringify({ audit: 'tenant_onboarded', tenant_id: tenant.id, phone_number_id: phone.phone_number_id, ip: req.ip }));
         return res.status(201).json({
           tenant, phone,
