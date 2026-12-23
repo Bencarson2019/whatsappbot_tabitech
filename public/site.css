@@ -26,12 +26,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 .site-head { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1rem; padding: .4rem max(5vw, 16px, calc((100vw - 1200px) / 2)); background: var(--bg); border-bottom: 1px solid var(--line); }
 .brand { font-weight: 700; font-size: 1.2rem; color: var(--ink); text-decoration: none; }
-.site-head nav { display: flex; align-items: center; gap: .3rem; }
-.site-head nav > a, summary, #lang { display: flex; align-items: center; min-height: 44px; padding: 0 .7rem; border: 0; border-radius: 8px; background: none; color: var(--ink); text-decoration: none; font-weight: 600; white-space: nowrap; }
-.site-head nav > a:hover, summary:hover, #lang:hover, #menu[open] summary { background: var(--soft); }
+.site-head nav { display: flex; align-items: center; gap: .3rem; margin-left: auto; }
+.site-head nav > a, #menu > summary, #lang { display: flex; align-items: center; min-height: 44px; padding: 0 .7rem; border: 0; border-radius: 8px; background: none; color: var(--ink); text-decoration: none; font-weight: 600; white-space: nowrap; }
+.site-head nav > a:hover, #menu > summary:hover, #lang:hover, #menu[open] > summary { background: var(--soft); }
 summary { list-style: none; cursor: pointer; }
 summary::-webkit-details-marker { display: none; }
-summary::after { content: ""; width: .45em; height: .45em; margin: -.2em 0 0 .5em; border: solid; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+#menu > summary::after, .faq summary::after { content: ""; width: .45em; height: .45em; margin: -.2em 0 0 .5em; border: solid; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 #lang { font-weight: 400; color: var(--accent); }
 #menu { position: relative; }
 #menu-list { position: absolute; top: calc(100% + 6px); right: 0; width: min(40rem, 92vw); max-height: calc(100vh - 80px); overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; padding: .6rem; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgb(0 0 0 / .18); }
@@ -99,6 +99,17 @@ summary::after { content: ""; width: .45em; height: .45em; margin: -.2em 0 0 .5e
 .controls button:hover { background: var(--soft); }
 .demo .small { color: var(--quiet); }
 
+.faq { margin-top: 2rem; max-width: 52rem; }
+.faq details { border-bottom: 1px solid var(--line); }
+.faq summary { display: flex; justify-content: space-between; align-items: center; gap: 1rem; min-height: 56px; padding: .6rem 0; font: 600 1.1rem/1.3 Poppins, system-ui, sans-serif; }
+.faq summary::after { flex: none; margin-right: .4rem; }
+.faq details[open] > summary::after { transform: rotate(225deg); }
+.faq p { margin: 0 0 1.2rem; max-width: 42em; }
+.faq table { width: 100%; margin-bottom: 1rem; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.faq th, .faq td { padding: .6rem .4rem; text-align: right; vertical-align: bottom; border-top: 1px solid var(--line); }
+.faq th:first-child { text-align: left; padding-left: 0; }
+.faq thead th { border: 0; font-size: .875rem; font-weight: 400; color: var(--quiet); }
+
 @media (max-width: 900px) {
   .cases { grid-template-columns: 1fr 1fr; }
   .steps { grid-template-columns: 1fr; gap: 1.5rem; }
@@ -114,12 +125,12 @@ summary::after { content: ""; width: .45em; height: .45em; margin: -.2em 0 0 .5e
   .chips { flex-wrap: nowrap; overflow-x: auto; margin-inline: -5vw; padding: 4px 5vw; }
   .chips li { flex: none; }
   .site-head { padding-inline: 12px; }
-  .site-head nav > a, summary, #lang { padding: 0 .5rem; font-size: .9375rem; }
+  .site-head nav > a, #menu > summary, #lang { padding: 0 .5rem; font-size: .9375rem; }
   #menu { position: static; }
   #menu-list { left: 12px; right: 12px; width: auto; }
 }
 @media (max-width: 520px) {
-  .site-head nav { flex: 1 1 100%; justify-content: space-between; margin-inline: -.5rem; }
+  .site-head nav { order: 1; flex: 1 1 100%; justify-content: space-between; margin-inline: -.5rem; }
   .cases { grid-template-columns: 1fr; }
   #menu-list { grid-template-columns: 1fr; }
 }

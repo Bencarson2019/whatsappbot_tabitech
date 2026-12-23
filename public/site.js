@@ -33,7 +33,7 @@ function setLanguage(next) {
   const url = new URL(location.href);
   url.searchParams.set('lang', lang);
   history.replaceState(null, '', url);
-  for (const a of document.querySelectorAll('a[href="/"], a[href^="/?"], a[href^="/demo"]')) {
+  for (const a of document.querySelectorAll('a[href="/"], a[href^="/?"], a[href^="/demo"], a[href^="/help"]')) {
     const target = new URL(a.href);
     target.searchParams.set('lang', lang);
     a.setAttribute('href', target.pathname + target.search + target.hash);
