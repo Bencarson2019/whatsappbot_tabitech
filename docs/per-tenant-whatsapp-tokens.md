@@ -10,7 +10,7 @@ number.
 | Cost | Paid to | How |
 |---|---|---|
 | Meta message fees | Meta, by the client | The client's payment method on its own WABA |
-| Meta/WhatsApp setup for the client | You, one time | Setup fee, amount not decided yet. Collect it separately: Pay now links only sell the plans |
+| Meta/WhatsApp setup for the client | You, one time | Setup fee, 50,000 XAF. Collect it separately: Pay now links only sell the plans |
 | Monthly plan | You | Pay now link ([billing-notices.md](billing-notices.md)) |
 
 Since 1 October 2026 Meta charges service messages (the bot's replies) after the first 1,000 per number per month.
