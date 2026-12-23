@@ -26,6 +26,8 @@ const {
   PORT = '3000',
   TRUST_PROXY = '1',
   META_APP_SECRET,
+  META_APP_ID, // with META_SIGNUP_CONFIG_ID: clients connect their own number on /connect
+  META_SIGNUP_CONFIG_ID,
   WHATSAPP_TOKEN,
   WA_TOKEN_KEYS,
   WHATSAPP_VERIFY_TOKEN,
@@ -53,6 +55,13 @@ if (!META_APP_SECRET || (!WHATSAPP_TOKEN && !tokenKeyRing) || !ANTHROPIC_API_KEY
   throw new Error('Missing required env vars: META_APP_SECRET, WHATSAPP_TOKEN (or WA_TOKEN_KEYS), ANTHROPIC_API_KEY, DATABASE_URL');
 }
 
+for (const [name, value] of Object.entries({ META_APP_ID, META_SIGNUP_CONFIG_ID })) {
+  if (value && !/^[0-9]{5,32}$/.test(value)) throw new Error(`${name} must be the number Meta shows`);
+}
+const signup = META_APP_ID && META_SIGNUP_CONFIG_ID && tokenKeyRing
+  ? { appId: META_APP_ID, appSecret: META_APP_SECRET, configId: META_SIGNUP_CONFIG_ID } : null;
+console.log(`connect WhatsApp in a few clicks: ${signup ? 'on' : 'off (needs META_APP_ID, META_SIGNUP_CONFIG_ID and WA_TOKEN_KEYS)'}`);
+
 // runtimePool: wa_bot_runtime (RLS-bound). ingressPool: wa_ingress_router (resolve_wa_tenant / delivery statuses).
 const pools = [];
 function createPool(name, connectionString) {
@@ -72,6 +81,13 @@ app.disable('x-powered-by');
 
 const CSP =
   "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+
+// /connect is the only page that runs a script from elsewhere: Meta's own, which opens the WhatsApp signup window.
+const CONNECT_CSP = CSP
+  .replace("script-src 'self'", "script-src 'self' https://connect.facebook.net")
+  .replace("connect-src 'self'", "connect-src 'self' https://graph.facebook.com https://www.facebook.com")
+  .replace("img-src 'self' data:", "img-src 'self' data: https://www.facebook.com") +
+  '; frame-src https://www.facebook.com https://web.facebook.com';
 
 const transcriber = createTranscriberFromEnv(process.env);
 console.log(`voice-note transcription: ${transcriber ? transcriber.name : 'off (voice notes get a "please send text" reply)'}`);
@@ -216,6 +232,7 @@ registerInboxRoutes(app, runtimePool, {
     getToken, sendWhatsAppMessage, graphVersion: GRAPH_API_VERSION, plans: campaignPlans, hours: [fromHour, toHour],
     priceXaf: Number(process.env.CAMPAIGN_PRICE_XAF) || null
   },
+  connect: { signup, keyRing: tokenKeyRing, tokenResolver, getToken, graphVersion: GRAPH_API_VERSION },
   sendWhatsAppText, sendWhatsAppFile, fetchWhatsAppFile, mailer, maxStoredBytes: Number(process.env.INBOX_FILES_MAX_MB || 1024) * 1024 * 1024
 });
 if (ADMIN_API_TOKEN) {
@@ -230,6 +247,13 @@ if (ADMIN_API_TOKEN) {
   registerPortalRoutes(app, runtimePool, { limiter: adminLimiter });
 }
 
+if (signup) {
+  app.get(['/connect', '/connect.html'], publicLimiter, (_req, res, next) => {
+    res.setHeader('Content-Security-Policy', CONNECT_CSP);
+    res.setHeader('Referrer-Policy', 'strict-origin'); // Meta checks which domain opens the window; never the full address
+    next();
+  });
+}
 app.use(publicLimiter, express.static(path.join(__dirname, '../public'), { extensions: ['html'] }));
 
 // Malformed requests (bad JSON, bad URL encoding, body too large) end here: a short JSON answer, no stack trace.

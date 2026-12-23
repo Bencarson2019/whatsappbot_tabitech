@@ -13,9 +13,10 @@ filter. Clients never get a database login.
 | Every table with client data has row-level security, forced, tied to the current client | `tenant-isolation.pg.test.js` (reads the database, so new tables are covered) |
 | The client is set for one transaction only and never carries over to the next request | same, and `security-rules.test.js` |
 | A message or failed message can only belong to a contact of the same client | same (composite foreign keys) |
-| Only `wa_admin`, `wa_billing_owner`, `wa_dlq_owner`, `wa_maintenance` and `wa_portal_owner` can work across clients; no app login can become one of the last four. `wa_portal_owner` cannot log in: it owns the functions that find a staff login before the client is known (`db/12`) and the one that picks the next campaign messages (`db/16`) | same |
+| Only `wa_admin`, `wa_billing_owner`, `wa_dlq_owner`, `wa_maintenance` and `wa_portal_owner` can work across clients; no app login can become one of the last four. `wa_portal_owner` cannot log in: it owns the functions that find a staff login before the client is known (`db/12`) the one that picks the next campaign messages (`db/16`) and the one that saves a client's own number (`db/17`) | same |
 | Claude receives only the client's own instructions and that client's conversation, even when one customer writes to two clients | same |
 | The portal returns one client's data and cannot change another's | same |
+| Only a client's owner can connect a WhatsApp number, and never one that another client uses | `connect-whatsapp.pg.test.js` |
 | Anything clients log in to takes the client from the login, never from the request | `inbox.pg.test.js` for the staff inbox; `/portal` is for Tabitech staff only |
 
 `wa_admin` is used only by the onboarding and WhatsApp token screens. `ADMIN_API_TOKEN` opens every client's portal, so
@@ -38,6 +39,7 @@ never give it to a client.
 | --- | --- |
 | No password, key or token is ever committed. This repository is public | GitHub push protection, and a scan of the full history on every change |
 | Production secrets exist only in `/etc/whatsappbot/app.env` and your password manager | review |
+| Only `/connect` may load a script from outside, and only Meta's | `server.pg.test.js` |
 | Browser pages never store tokens | `security-rules.test.js` |
 | Clients' own WhatsApp tokens are encrypted in the database | `wa-tokens.test.js` |
 | Logs never contain tokens or message text | review |

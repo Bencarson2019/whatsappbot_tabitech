@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <meta name="robots" content="noindex"/>
+  <link rel="icon" href="data:,"/>
+  <link rel="stylesheet" href="/inbox.css"/>
+  <title>WA Desk AI</title>
+</head>
+<body>
+  <div id="page" hidden>
+    <header class="top">
+      <strong id="business"></strong>
+      <nav><a class="link" href="/inbox" data-t="inbox"></a><button id="lang" class="link" type="button"></button></nav>
+    </header>
+    <main class="wide">
+      <h1 data-t="title"></h1>
+      <p id="error" class="error" role="alert"></p>
+      <p id="done" class="ok" role="status"></p>
+      <ul id="numbers" class="cards"></ul>
+
+      <section id="payment" class="card" hidden>
+        <h2 data-t="cardTitle"></h2>
+        <p data-t="cardHelp"></p>
+        <p><a href="https://business.facebook.com/wa/manage/home/" target="_blank" rel="noopener noreferrer" data-t="cardLink"></a></p>
+        <p class="hint" data-t="testHelp"></p>
+      </section>
+
+      <p id="off" class="banner" data-t="off" hidden></p>
+      <section id="signup" class="card" hidden>
+        <h2 id="signup-title"></h2>
+        <p data-t="before"></p>
+        <ul class="plain">
+          <li data-t="needFacebook"></li>
+          <li data-t="needNumber"></li>
+          <li data-t="needCard"></li>
+        </ul>
+        <button id="connect" class="primary" type="button" disabled></button>
+        <p class="hint" data-t="windowHelp"></p>
+      </section>
+    </main>
+  </div>
+  <script src="/connect.js" defer></script>
+</body>
+</html>

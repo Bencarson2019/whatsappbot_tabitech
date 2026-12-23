@@ -35,7 +35,7 @@ Webhooks still arrive through **your** Meta app, so they stay signed with `META_
 
 Not supported: a client running **their own Meta app** with its own webhook. Those webhooks are signed with
 *their* app secret, which this service does not hold, and they would be rejected with 401. Use the setup above
-(or Embedded Signup, below) instead.
+(or [Embedded Signup](connect-whatsapp.md)) instead.
 
 ## Setup
 
@@ -98,27 +98,8 @@ Changes take effect immediately in the process that served the call; other proce
 Generate a new system user token in their Business Settings, `PUT` it, then revoke the old one in Meta. Watch the
 audit line `wa_token_rotated` with the new fingerprint.
 
-## Longer term: Embedded Signup (not built)
+## Without tokens by hand: Embedded Signup
 
-Asking clients to create a system user and paste a token works for a handful of clients but is error-prone.
-Meta's **Embedded Signup** is the self-serve path: the client clicks "Connect WhatsApp" on your onboarding page,
-logs in with Facebook in a Meta popup, picks or creates their business, WABA and number, and you receive the
-ids plus a short-lived code. Outline of what it would take here:
-
-1. **Become a Tech Provider** (Meta business verification + app review for `whatsapp_business_management` and
-   `whatsapp_business_messaging`) and create an Embedded Signup configuration in the app (Facebook Login for
-   Business → Configurations), which gives a `config_id`.
-2. **Frontend:** load the Facebook JS SDK on the onboarding page and call `FB.login` with that `config_id`. The
-   current CSP (`script-src 'self'`) must allow `connect.facebook.net` on that page only.
-3. **Backend:** a new admin/onboarding route receives `code`, `waba_id`, `phone_number_id`, exchanges the code
-   server-side (`GET /oauth/access_token?client_id=…&client_secret=…&code=…`, within about 30 seconds) for a
-   **business integration system user token**, then:
-   - stores it with the same encryption as `PUT …/whatsapp-token` (reuse `encryptToken`),
-   - subscribes the app to the WABA (`POST /<waba_id>/subscribed_apps`),
-   - registers the number for Cloud API (`POST /<phone_number_id>/register` with a 6-digit PIN),
-   - creates the tenant and `wa_phone_numbers` row as onboarding does today.
-4. The client still adds a payment method on its own WABA and pays Meta directly, as today.
-
-Meta docs: [Embedded Signup overview](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/overview/),
-[Onboarding customers as a Tech Provider](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-customers-as-a-tech-provider),
-[Implementation](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/implementation/).
+Once Meta has approved Tabitech as a Tech Provider, the client's owner connects the number alone on `/connect`, and the
+token is stored here in the same encrypted form: see [connect-whatsapp.md](connect-whatsapp.md). Setting a token with
+`PUT` still works and replaces it.
