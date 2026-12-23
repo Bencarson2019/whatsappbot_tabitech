@@ -27,7 +27,7 @@ const close = (status, resolution) => ({ close: true, status, resolution });
  */
 export function planRetry(row, ctx, { transcriberEnabled }) {
   const evt = row.payload_snapshot ?? {};
-  if (!evt.phoneNumberId || !evt.waId || !evt.wamid) return close('exhausted', 'bad_snapshot');
+  if (!evt.phoneNumberId || !(evt.waId || evt.userId) || !evt.wamid) return close('exhausted', 'bad_snapshot');
   if (!RETRYABLE_STAGES.has(row.failed_stage)) return close('exhausted', 'unknown_stage');
   if (!ctx.tenant) return close('exhausted', 'tenant_missing');
   const msg = ctx.message;
@@ -127,6 +127,7 @@ export function createRetryWorker({
     const history = await withTenant(pool, row.tenant_id, (client) => pipeline.loadClaudeHistory(client, row.tenant_id, contactId));
     const result = await pipeline.deliverReply(tenant, { ...evt, audioFailed: false }, contactId, history, capture);
     if (result === 'no_quota') return resolved('no_quota');
+    if (result === 'bot_paused') return resolved('bot_paused');
     if (result === 'no_history') return resolved('nothing_to_answer');
     return outcome(row, failures, 'replied');
   }

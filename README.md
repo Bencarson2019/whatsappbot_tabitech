@@ -16,9 +16,11 @@ Multi-tenant WhatsApp Cloud API + Claude + PostgreSQL (RLS) service.
   9. `09_tenant_whatsapp_tokens.sql` encrypted per-tenant WhatsApp access tokens (`tenant_wa_credentials`, FORCE RLS)
   10. `10_dead_letter_retry.sql` retry schedule + lease columns on `wa_dead_letters`, `claim_wa_dead_letters()`, roles `wa_dlq_owner` / `wa_dlq_worker`
   11. `11_free_trial_end.sql` 14-day free trial (`trial_ends_at`), current `rollover_tenant_billing_periods()`; run it again after any re-run of `03` or `07`
+  12. `12_staff_inbox.sql` staff inbox: `portal_users`, `portal_sessions`, `portal_password_resets` (FORCE RLS), who sent each message and its delivery status, role `wa_portal_owner`
 - `ingress/` Express service (`server.js` routes, `pipeline.js` message processing, `billing-webhook.js` + `billing-prepaid.js` (Flutterwave/Tranzak), `billing-checkout.js` ("Pay now" links), `billing-notices.js` (WhatsApp reminders), `onboarding.js`, `portal.js`; `lib/media.js` WhatsApp media download, `lib/transcriber.js` speech-to-text)
 - `public/` static pages (external scripts only, for `script-src 'self'`)
 - `tests/smoke-test.sh` webhook smoke test; `tests/unit/` offline unit tests (`npm test`, mocked network and database)
+- `docs/inbox.md` staff inbox (`/inbox`): logins, roles, takeover, password reset by email code, API
 - `docs/voice-notes.md` voice-note transcription: flow, provider choice, cost
 - `docs/free-trial.md` 14-day free trial: what happens when it ends, how to extend it
 - `docs/per-tenant-whatsapp-tokens.md` clients on their own Meta Business / WABA: encrypted per-tenant tokens, admin API, key rotation, Embedded Signup plan
@@ -34,10 +36,12 @@ Per-tenant WhatsApp tokens (see `docs/per-tenant-whatsapp-tokens.md`): `WA_TOKEN
 
 Optional: `WHATSAPP_VERIFY_TOKEN` (GET handshake), `ANTHROPIC_MODEL`, `INGRESS_DATABASE_URL`, `BILLING_DATABASE_URL` (enables `/webhooks/billing/:provider`, needs at least one configured provider and `BILLING_PLAN_MAP`; see `docs/billing-mobile-money.md` for Flutterwave and Tranzak and `docs/billing-notices.md` for pay links and reminders), `ADMIN_API_TOKEN` (+ `ADMIN_DATABASE_URL` for onboarding), `WORKER_CONCURRENCY`, `MAX_QUEUED_EVENTS`.
 
+Staff inbox (see `docs/inbox.md`): `SMTP_HOST`, `SMTP_PORT` (default 465), `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` turn on "Forgot password" codes by email. The inbox works without them.
+
 Voice notes (see `docs/voice-notes.md`): `ELEVENLABS_API_KEY` turns transcription on with ElevenLabs Scribe. Also `TRANSCRIBER_PROVIDER` (`elevenlabs` | `openai` | `none`), `TRANSCRIBER_MODEL`, `TRANSCRIBER_LANGUAGE`, `TRANSCRIBER_API_KEY` + `TRANSCRIBER_BASE_URL` (OpenAI-compatible), `TRANSCRIBE_TIMEOUT_MS`, `MAX_AUDIO_BYTES`, `MEDIA_TIMEOUT_MS`, `MEDIA_HOST_ALLOWLIST`, `AUDIO_FALLBACK_REPLY`.
 
 ## Known limitations
-- The portal API is guarded by one shared admin token and takes `tenant_id` from the request: internal use only.
+- The `/portal` admin API (not the `/inbox` staff pages) is guarded by one shared admin token and takes `tenant_id` from the request: internal use only.
 - Events are processed in memory after the 200 ACK; a crash between ACK and reply loses that reply (Meta will not retry a 200). Failures the pipeline catches are retried by the retry worker (`docs/retry-worker.md`).
 - `wa_dead_letters.failed_stage` values `media_download` and `transcription` need `db/06_audio_transcription.sql`.
-- Replies are text only, including replies to voice notes.
+- Bot and staff replies are text only, including replies to voice notes.

@@ -1,0 +1,441 @@
+import crypto from 'node:crypto';
+import express from 'express';
+import { UUID_RE, createRateLimiter, requireBearer, withTenant } from './lib/security.js';
+import {
+  MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, clearSessionCookie, hashPassword, hashToken, newToken, readLanguage, readSessionToken,
+  setLanguageCookie, setSessionCookie, verifyPassword
+} from './lib/portal-auth.js';
+
+const ROLES = ['owner', 'manager', 'agent'];
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const FILTERS = ['all', 'needs_person', 'unread'];
+const MAX_TEXT = 4096; // WhatsApp's limit for a text message
+const PAGE = 30;
+const THREAD_PAGE = 50;
+const INVITE_HOURS = 72;
+
+// Someone has to act: the bot handed over, or the conversation is with staff and the customer wrote again.
+const PAUSED = '(c.bot_paused AND (c.paused_until IS NULL OR c.paused_until > NOW()))';
+const UNREAD = '(c.last_user_msg_at IS NOT NULL AND (c.staff_read_at IS NULL OR c.staff_read_at < c.last_user_msg_at))';
+const NEEDS_PERSON = `(${PAUSED} AND (c.paused_reason IS DISTINCT FROM 'staff_takeover' OR ${UNREAD}))`;
+// 24 hours after the customer's last message Meta only accepts templates. One minute of margin for the send itself.
+const WINDOW_OPEN = `COALESCE(c.last_user_msg_at > NOW() - INTERVAL '23 hours 59 minutes', FALSE)`;
+
+const CONVERSATION = `c.id, c.profile_name, c.wa_id, c.last_message_at, ${PAUSED} AS with_staff, ${NEEDS_PERSON} AS needs_person,
+  ${UNREAD} AS unread, ${WINDOW_OPEN} AS can_reply, c.last_user_msg_at + INTERVAL '24 hours' AS window_ends_at,
+  c.last_phone_number_id IS NOT NULL AS has_number, taker.display_name AS taken_over_by`;
+const TAKER_JOIN = 'LEFT JOIN portal_users taker ON taker.id = c.paused_by_user_id AND taker.tenant_id = c.tenant_id';
+const SENDER = `COALESCE(m.sender_type, CASE m.role WHEN 'user' THEN 'customer' ELSE 'bot' END)`;
+
+const cleanEmail = (v) => {
+  const email = typeof v === 'string' ? v.trim().toLowerCase() : '';
+  return email.length <= 254 && EMAIL_RE.test(email) ? email : null;
+};
+const cleanName = (v) => {
+  const name = typeof v === 'string' ? v.trim() : '';
+  return name.length >= 1 && name.length <= 80 ? name : null;
+};
+const audit = (event, req, extra = {}) =>
+  console.info(JSON.stringify({ audit: event, tenant_id: req.staff?.tenant_id, user_id: req.staff?.user_id, ip: req.ip, ...extra }));
+
+/** Express 4 does not catch rejected promises: every async handler goes through here. */
+const handle = (fn) => async (req, res) => {
+  try {
+    await fn(req, res);
+  } catch (err) {
+    console.error('inbox request failed', { path: req.route?.path, error: err.message });
+    if (!res.headersSent) res.status(500).json({ error: 'internal' });
+  }
+};
+
+/** Adds a login, or returns null when the email is taken. Runs on a client already in tenant context. */
+async function insertStaff(client, tenantId, { email, displayName, role }) {
+  const token = newToken();
+  const { rows: [user] } = await client.query(
+    `INSERT INTO portal_users (tenant_id, email, display_name, role, invite_token_hash, invite_expires_at)
+     VALUES ($1::uuid, $2, $3, $4, $5, NOW() + make_interval(hours => $6))
+     ON CONFLICT DO NOTHING RETURNING id, email, display_name, role, is_active, invite_expires_at`,
+    [tenantId, email, displayName, role, hashToken(token), INVITE_HOURS]
+  );
+  // The token sits after '#', which browsers never send to a server, so it stays out of logs.
+  return user ? { user, invite_path: `/inbox#invite=${token}` } : null;
+}
+
+/**
+ * Staff inbox API, used by public/inbox.html. The client (tenant) always comes from the session cookie, never from
+ * the request, and every query runs under that tenant's RLS context.
+ * mailer (ingress/lib/mailer.js) sends password reset codes; without it "Forgot password" is off.
+ */
+export function registerInboxRoutes(app, runtimePool, { sendWhatsAppText, mailer = null }) {
+  const ipLimiter = createRateLimiter({ windowMs: 60_000, max: 1200, name: 'inbox-ip' });
+  const loginIpLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: 60, name: 'inbox-login-ip' });
+  const loginEmailLimiter = createRateLimiter({
+    windowMs: 15 * 60_000, max: 10, name: 'inbox-login-email', keyFn: (req) => String(req.body?.email ?? '').trim().toLowerCase().slice(0, 254)
+  });
+  const userLimiter = createRateLimiter({ windowMs: 60_000, max: 240, name: 'inbox-user', keyFn: (req) => req.staff.user_id });
+  const json = express.json({ limit: '32kb' });
+  const router = express.Router();
+
+  router.use(ipLimiter, (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    // CSRF: SameSite=Strict already keeps the cookie off cross-site requests; a custom header also cannot be sent
+    // from another site without a CORS preflight, which this server never approves.
+    if (req.method !== 'GET' && req.get('x-wa-inbox') !== '1') return res.status(403).json({ error: 'forbidden' });
+    return next();
+  });
+
+  const session = async (req, res, next) => {
+    const token = readSessionToken(req);
+    if (!token) return res.status(401).json({ error: 'signed_out' });
+    try {
+      const { rows } = await runtimePool.query('SELECT * FROM portal_resolve_session($1)', [hashToken(token)]);
+      if (!rows[0]) {
+        clearSessionCookie(res);
+        return res.status(401).json({ error: 'signed_out' });
+      }
+      req.staff = rows[0];
+      return next();
+    } catch (err) {
+      console.error('inbox session lookup failed', err.message);
+      return res.status(500).json({ error: 'internal' });
+    }
+  };
+  const staff = [session, userLimiter];
+  const managers = [...staff, (req, res, next) => (req.staff.role === 'agent' ? res.status(403).json({ error: 'forbidden' }) : next())];
+  const idParam = (req, res, next) => (UUID_RE.test(req.params.id) ? next() : res.status(404).json({ error: 'not_found' }));
+  const inTenant = (req, fn) => withTenant(runtimePool, req.staff.tenant_id, fn);
+
+  async function startSession(res, userId) {
+    const token = newToken();
+    const { rows } = await runtimePool.query('SELECT portal_create_session($1::uuid, $2) AS expires_at', [userId, hashToken(token)]);
+    if (!rows[0]?.expires_at) return false;
+    setSessionCookie(res, token, rows[0].expires_at);
+    return true;
+  }
+
+  // ---------------------------------------------------------------- sign in
+  router.post('/login', loginIpLimiter, json, loginEmailLimiter, handle(async (req, res) => {
+    const email = cleanEmail(req.body?.email);
+    const password = typeof req.body?.password === 'string' ? req.body.password.slice(0, MAX_PASSWORD_LENGTH) : '';
+    const user = email ? (await runtimePool.query('SELECT * FROM portal_login_lookup($1)', [email])).rows[0] : null;
+    if (!(await verifyPassword(password, user?.password_hash)) || !(await startSession(res, user.user_id))) {
+      audit('inbox_login_failed', req);
+      return res.status(401).json({ error: 'bad_login' });
+    }
+    audit('inbox_login', req, { user_id: user.user_id });
+    return res.json({ ok: true });
+  }));
+
+  router.post('/set-password', loginIpLimiter, json, handle(async (req, res) => {
+    const { token, password } = req.body ?? {};
+    if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH || password.length > MAX_PASSWORD_LENGTH) {
+      return res.status(400).json({ error: 'bad_password' });
+    }
+    const user = typeof token === 'string' && token.length <= 100
+      ? (await runtimePool.query('SELECT user_id FROM portal_accept_invite($1, $2)', [hashToken(token), await hashPassword(password)])).rows[0]
+      : null;
+    if (!user || !(await startSession(res, user.user_id))) return res.status(400).json({ error: 'bad_invite' });
+    audit('inbox_password_set', req, { user_id: user.user_id });
+    return res.json({ ok: true });
+  }));
+
+  // ---------------------------------------------------------------- forgot password
+  router.get('/options', (req, res) => res.json({ password_reset: Boolean(mailer), language: readLanguage(req) }));
+
+  const codeHash = (requestId, code) => hashToken(`${requestId}:${code}`);
+
+  // Same answer for a known, unknown or rate-limited email, and the email goes out after the answer, so neither the
+  // reply nor its timing tells a visitor who has a login.
+  router.post('/forgot-password', loginIpLimiter, json, handle(async (req, res) => {
+    if (!mailer) return res.status(503).json({ error: 'reset_off' });
+    const email = cleanEmail(req.body?.email);
+    if (!email) return res.status(400).json({ error: 'bad_request' });
+    const requestId = newToken();
+    const code = String(crypto.randomInt(1_000_000)).padStart(6, '0');
+    res.json({ ok: true, request_id: requestId });
+    const user = (await runtimePool.query('SELECT * FROM portal_start_reset($1, $2, $3)',
+      [email, hashToken(requestId), codeHash(requestId, code)])).rows[0];
+    audit(user ? 'inbox_reset_requested' : 'inbox_reset_ignored', req, { user_id: user?.user_id });
+    if (user) await mailer.sendResetCode(user.email, code, req.body?.lang);
+  }));
+
+  router.post('/reset-password', loginIpLimiter, json, handle(async (req, res) => {
+    const { request_id: requestId, code, password, lang } = req.body ?? {};
+    if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH || password.length > MAX_PASSWORD_LENGTH) {
+      return res.status(400).json({ error: 'bad_password' });
+    }
+    const digits = String(code ?? '').replace(/\s/g, '');
+    const user = typeof requestId === 'string' && requestId.length <= 100 && /^\d{6}$/.test(digits)
+      ? (await runtimePool.query('SELECT * FROM portal_finish_reset($1, $2, $3)',
+        [hashToken(requestId), codeHash(requestId, digits), await hashPassword(password)])).rows[0]
+      : null;
+    if (!user || !(await startSession(res, user.user_id))) {
+      audit('inbox_reset_failed', req);
+      return res.status(400).json({ error: 'bad_code' });
+    }
+    audit('inbox_password_reset', req, { user_id: user.user_id });
+    res.json({ ok: true });
+    await mailer?.sendPasswordChanged(user.email, lang);
+  }));
+
+  router.post('/logout', handle(async (req, res) => {
+    const token = readSessionToken(req);
+    if (token) await runtimePool.query('SELECT portal_delete_session($1)', [hashToken(token)]);
+    clearSessionCookie(res);
+    res.json({ ok: true });
+  }));
+
+  router.get('/me', ...staff, (req, res) => {
+    const { user_id: id, display_name, email, role, language, business_name } = req.staff;
+    if (language) setLanguageCookie(res, language);
+    res.json({ id, display_name, email, role, language, business_name });
+  });
+
+  router.post('/me/language', ...staff, json, handle(async (req, res) => {
+    const language = req.body?.language;
+    if (language !== 'fr' && language !== 'en') return res.status(400).json({ error: 'bad_request' });
+    await inTenant(req, (client) => client.query(
+      'UPDATE portal_users SET language = $3 WHERE tenant_id = $1::uuid AND id = $2::uuid', [req.staff.tenant_id, req.staff.user_id, language]
+    ));
+    setLanguageCookie(res, language);
+    return res.json({ ok: true });
+  }));
+
+  // ---------------------------------------------------------------- conversations
+  router.get('/conversations', ...staff, handle(async (req, res) => {
+    const filter = FILTERS.includes(req.query.filter) ? req.query.filter : 'all';
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 80) : '';
+    const [, beforeAt, beforeId] = /^([0-9T:.Z-]{20,30})_([0-9a-f-]{36})$/.exec(String(req.query.before ?? '')) ?? [];
+    if (req.query.before && (!beforeAt || Number.isNaN(Date.parse(beforeAt)) || !UUID_RE.test(beforeId))) {
+      return res.status(400).json({ error: 'bad_request' });
+    }
+    const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+    const digits = q.replace(/[\s+()-]/g, '');
+    const phoneLike = /^\d{3,}$/.test(digits) ? `%${digits}%` : null;
+    const where = { all: 'TRUE', needs_person: NEEDS_PERSON, unread: UNREAD }[filter];
+
+    const data = await inTenant(req, async (client) => {
+      // Milliseconds are what the cursor carries (JS dates), so rows are ordered and compared at that precision.
+      const { rows } = await client.query(
+        `SELECT ${CONVERSATION}, ${SENDER} AS last_sender, m.message_type AS last_type, left(m.content, 160) AS preview
+         FROM wa_contacts c ${TAKER_JOIN}
+         LEFT JOIN wa_messages m ON m.id = c.last_message_id AND m.tenant_id = c.tenant_id
+         WHERE c.tenant_id = $1::uuid AND c.last_message_at IS NOT NULL AND ${where}
+           AND ($2 = '' OR c.profile_name ILIKE $3 OR c.wa_id LIKE $4)
+           AND ($5::timestamptz IS NULL OR (date_trunc('milliseconds', c.last_message_at), c.id) < ($5::timestamptz, $6::uuid))
+         ORDER BY date_trunc('milliseconds', c.last_message_at) DESC, c.id DESC LIMIT ${PAGE + 1}`,
+        [req.staff.tenant_id, q, like, phoneLike, beforeAt ?? null, beforeId ?? null]
+      );
+      const counts = (await client.query(
+        `SELECT count(*) FILTER (WHERE ${NEEDS_PERSON})::int AS needs_person, count(*) FILTER (WHERE ${UNREAD})::int AS unread
+         FROM wa_contacts c WHERE c.tenant_id = $1::uuid AND c.last_message_at IS NOT NULL`, [req.staff.tenant_id]
+      )).rows[0];
+      return { rows, counts };
+    });
+    const conversations = data.rows.slice(0, PAGE);
+    const last = conversations.at(-1);
+    res.json({
+      conversations, counts: data.counts,
+      next: data.rows.length > PAGE ? `${last.last_message_at.toISOString()}_${last.id}` : null
+    });
+  }));
+
+  router.get('/conversations/:id', ...staff, idParam, handle(async (req, res) => {
+    const before = /^\d{1,18}$/.test(String(req.query.before ?? '')) ? req.query.before : null;
+    const data = await inTenant(req, async (client) => {
+      const conversation = (await client.query(
+        `SELECT ${CONVERSATION} FROM wa_contacts c ${TAKER_JOIN} WHERE c.tenant_id = $1::uuid AND c.id = $2::uuid`,
+        [req.staff.tenant_id, req.params.id]
+      )).rows[0];
+      if (!conversation) return null;
+      const { rows } = await client.query(
+        `SELECT m.id::text AS id, ${SENDER} AS sender, m.message_type AS type, m.content AS text, m.created_at, m.delivery_error,
+                CASE WHEN m.delivery_status = 'sending' AND m.created_at < NOW() - INTERVAL '2 minutes' THEN 'unknown'
+                     ELSE m.delivery_status END AS delivery_status,
+                COALESCE((m.metadata->>'transcription_failed')::boolean, FALSE) AS transcription_failed,
+                u.display_name AS staff_name
+         FROM wa_messages m LEFT JOIN portal_users u ON u.id = m.sent_by_user_id AND u.tenant_id = m.tenant_id
+         WHERE m.tenant_id = $1::uuid AND m.contact_id = $2::uuid AND ($3::bigint IS NULL OR m.id < $3::bigint)
+         ORDER BY m.id DESC LIMIT ${THREAD_PAGE + 1}`,
+        [req.staff.tenant_id, req.params.id, before]
+      );
+      return { conversation, messages: rows.slice(0, THREAD_PAGE).reverse(), has_more: rows.length > THREAD_PAGE };
+    });
+    return data ? res.json(data) : res.status(404).json({ error: 'not_found' });
+  }));
+
+  /** One contact update + the refreshed conversation, or 404. `set` is a constant from this file, never user input. */
+  const updateContact = (event, set, params = () => []) => handle(async (req, res) => {
+    const conversation = await inTenant(req, async (client) => {
+      const extra = params(req);
+      const { rowCount } = await client.query(
+        `UPDATE wa_contacts c SET ${set}, updated_at = NOW() WHERE c.tenant_id = $1::uuid AND c.id = $2::uuid`,
+        [req.staff.tenant_id, req.params.id, ...extra]
+      );
+      if (!rowCount) return null;
+      return (await client.query(
+        `SELECT ${CONVERSATION} FROM wa_contacts c ${TAKER_JOIN} WHERE c.tenant_id = $1::uuid AND c.id = $2::uuid`,
+        [req.staff.tenant_id, req.params.id]
+      )).rows[0];
+    });
+    if (!conversation) return res.status(404).json({ error: 'not_found' });
+    if (event) audit(event, req, { contact_id: req.params.id });
+    return res.json({ conversation });
+  });
+
+  const TAKE_OVER = `bot_paused = TRUE, paused_until = NULL, paused_reason = 'staff_takeover', paused_by_user_id = $3::uuid, staff_read_at = NOW()`;
+  router.post('/conversations/:id/takeover', ...staff, idParam, updateContact('conversation_taken_over', TAKE_OVER, (req) => [req.staff.user_id]));
+  router.post('/conversations/:id/handback', ...staff, idParam, updateContact('conversation_handed_back',
+    'bot_paused = FALSE, paused_until = NULL, paused_reason = NULL, paused_by_user_id = NULL, staff_read_at = NOW()'));
+  router.post('/conversations/:id/read', ...staff, idParam, updateContact(null, 'staff_read_at = NOW()'));
+
+  // ---------------------------------------------------------------- staff reply
+  // The message is stored as 'sending' before Meta is called, so a crash can never hide a message that may have gone
+  // out. An answer from Meta settles it; no answer leaves 'unknown', which is shown to staff and never re-sent for them.
+  router.post('/conversations/:id/messages', ...staff, idParam, json, handle(async (req, res) => {
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    const clientRef = req.body?.client_ref;
+    if (!text || text.length > MAX_TEXT || !UUID_RE.test(String(clientRef))) return res.status(400).json({ error: 'bad_request' });
+    const { tenant_id: tenantId, user_id: userId } = req.staff;
+
+    const prepared = await inTenant(req, async (client) => {
+      const contact = (await client.query(
+        `SELECT c.wa_id, c.wa_user_id, c.last_phone_number_id, ${WINDOW_OPEN} AS can_reply
+         FROM wa_contacts c WHERE c.tenant_id = $1::uuid AND c.id = $2::uuid FOR UPDATE`, [tenantId, req.params.id]
+      )).rows[0];
+      if (!contact) return { status: 404, error: 'not_found' };
+      if (!contact.can_reply) return { status: 409, error: 'window_closed' };
+      if (!contact.last_phone_number_id) return { status: 409, error: 'no_number' };
+      const message = (await client.query(
+        `INSERT INTO wa_messages (tenant_id, contact_id, role, content, sender_type, sent_by_user_id, client_ref, delivery_status)
+         VALUES ($1::uuid, $2::uuid, 'assistant', $3, 'staff', $4::uuid, $5::uuid, 'sending')
+         ON CONFLICT (tenant_id, client_ref) WHERE client_ref IS NOT NULL DO NOTHING RETURNING id`,
+        [tenantId, req.params.id, text, userId, clientRef]
+      )).rows[0];
+      if (!message) return { duplicate: true };
+      // Replying is taking over: the bot must not answer the same customer at the same time.
+      await client.query(`UPDATE wa_contacts c SET ${TAKE_OVER}, updated_at = NOW() WHERE c.tenant_id = $1::uuid AND c.id = $2::uuid`,
+        [tenantId, req.params.id, userId]);
+      return { contact, id: message.id };
+    });
+    if (prepared.error) return res.status(prepared.status).json({ error: prepared.error });
+    if (prepared.duplicate) return res.json({ ok: true, duplicate: true });
+
+    let wamid = null;
+    let status = 'sent';
+    let error = null;
+    try {
+      const { contact } = prepared;
+      wamid = await sendWhatsAppText(tenantId, contact.last_phone_number_id, { waId: contact.wa_id, userId: contact.wa_user_id }, text);
+    } catch (err) {
+      // A 4xx is a clear refusal. A timeout or a 5xx may still have been delivered.
+      const refused = (err.status >= 400 && err.status < 500) || err.name === 'TokenError';
+      status = refused ? 'failed' : 'unknown';
+      error = String(err.message).slice(0, 300);
+      console.error('staff reply not confirmed', { tenantId, messageId: prepared.id, status, error });
+    }
+    await inTenant(req, (client) => client.query(
+      `UPDATE wa_messages SET wa_message_id = $3, delivery_status = $4, delivery_error = $5, status_updated_at = NOW()
+       WHERE tenant_id = $1::uuid AND id = $2`, [tenantId, prepared.id, wamid, status, error]
+    ));
+    audit('staff_reply', req, { contact_id: req.params.id, status });
+    return res.json({ ok: status === 'sent', delivery_status: status });
+  }));
+
+  // ---------------------------------------------------------------- staff logins (owner, manager)
+  // A manager handles agents only. Nobody can change their own role or switch themselves off, so an owner always remains.
+  const mayManage = (actor, role) => actor.role === 'owner' || (actor.role === 'manager' && role === 'agent');
+
+  router.get('/staff', ...managers, handle(async (req, res) => {
+    const rows = await inTenant(req, async (client) => (await client.query(
+      `SELECT id, email, display_name, role, is_active, last_login_at, invite_expires_at > NOW() AS invite_pending
+       FROM portal_users WHERE tenant_id = $1::uuid ORDER BY is_active DESC, created_at`, [req.staff.tenant_id]
+    )).rows);
+    res.json({ staff: rows });
+  }));
+
+  router.post('/staff', ...managers, json, handle(async (req, res) => {
+    const email = cleanEmail(req.body?.email);
+    const displayName = cleanName(req.body?.display_name);
+    const role = req.body?.role ?? 'agent';
+    if (!email || !displayName || !ROLES.includes(role)) return res.status(400).json({ error: 'bad_request' });
+    if (!mayManage(req.staff, role)) return res.status(403).json({ error: 'forbidden' });
+    const created = await inTenant(req, (client) => insertStaff(client, req.staff.tenant_id, { email, displayName, role }));
+    if (!created) return res.status(409).json({ error: 'email_taken' });
+    audit('staff_added', req, { target_user_id: created.user.id, role });
+    return res.status(201).json(created);
+  }));
+
+  /** Loads the target login, checks the caller may manage it, then runs fn. */
+  const onStaff = (fn) => handle(async (req, res) => {
+    const result = await inTenant(req, async (client) => {
+      const target = (await client.query(
+        'SELECT id, role FROM portal_users WHERE tenant_id = $1::uuid AND id = $2::uuid', [req.staff.tenant_id, req.params.id]
+      )).rows[0];
+      if (!target) return { status: 404, error: 'not_found' };
+      if (target.id === req.staff.user_id || !mayManage(req.staff, target.role)) return { status: 403, error: 'forbidden' };
+      return fn(req, client);
+    });
+    return result.error ? res.status(result.status).json({ error: result.error }) : res.json(result);
+  });
+
+  router.patch('/staff/:id', ...managers, idParam, json, onStaff(async (req, client) => {
+    const { role = null, is_active: isActive = null } = req.body ?? {};
+    if ((role === null && isActive === null) || (role !== null && !ROLES.includes(role)) || (isActive !== null && typeof isActive !== 'boolean')) {
+      return { status: 400, error: 'bad_request' };
+    }
+    if (role !== null && !mayManage(req.staff, role)) return { status: 403, error: 'forbidden' };
+    await client.query(
+      `UPDATE portal_users SET role = COALESCE($3, role), is_active = COALESCE($4, is_active),
+              sessions_valid_from = CASE WHEN $4 = FALSE THEN clock_timestamp() ELSE sessions_valid_from END
+       WHERE tenant_id = $1::uuid AND id = $2::uuid`, [req.staff.tenant_id, req.params.id, role, isActive]
+    );
+    audit('staff_changed', req, { target_user_id: req.params.id, role, is_active: isActive });
+    return { ok: true };
+  }));
+
+  // Also the "forgot password" path: the old password keeps working until the new link is used.
+  router.post('/staff/:id/invite', ...managers, idParam, onStaff(async (req, client) => {
+    const token = newToken();
+    await client.query(
+      `UPDATE portal_users SET invite_token_hash = $3, invite_expires_at = NOW() + make_interval(hours => $4)
+       WHERE tenant_id = $1::uuid AND id = $2::uuid`, [req.staff.tenant_id, req.params.id, hashToken(token), INVITE_HOURS]
+    );
+    audit('staff_invited', req, { target_user_id: req.params.id });
+    return { ok: true, invite_path: `/inbox#invite=${token}` };
+  }));
+
+  router.use((_req, res) => res.status(404).json({ error: 'not_found' }));
+  // Body-parser errors: answered without logging, because a SyntaxError message can quote the body (a password).
+  router.use((err, _req, res, next) => (err?.status >= 400 && err.status < 500 ? res.status(err.status).json({ error: 'bad_request' }) : next(err)));
+  app.use('/api/inbox', router);
+}
+
+/**
+ * Admin API (shared ADMIN_API_TOKEN): creates the first login of a client, or a fresh link for an existing one.
+ *   POST /api/admin/tenants/:tenantId/portal-users  { email, display_name }  -> { user, invite_path }
+ */
+export function registerInboxAdminRoutes(app, runtimePool, { limiter }) {
+  app.post('/api/admin/tenants/:tenantId/portal-users', limiter, requireBearer(() => process.env.ADMIN_API_TOKEN), express.json({ limit: '4kb' }),
+    handle(async (req, res) => {
+      const { tenantId } = req.params;
+      const email = cleanEmail(req.body?.email);
+      const displayName = cleanName(req.body?.display_name);
+      if (!UUID_RE.test(tenantId) || !email || !displayName) return res.status(400).json({ error: 'Valid tenantId, email and display_name required' });
+      const result = await withTenant(runtimePool, tenantId, async (client) => {
+        if (!(await client.query('SELECT 1 FROM tenants WHERE id = $1::uuid', [tenantId])).rows[0]) return { status: 404, error: 'Tenant not found' };
+        const created = await insertStaff(client, tenantId, { email, displayName, role: 'owner' });
+        if (created) return created;
+        const token = newToken();
+        const { rows: [user] } = await client.query(
+          `UPDATE portal_users SET invite_token_hash = $3, invite_expires_at = NOW() + make_interval(hours => $4)
+           WHERE tenant_id = $1::uuid AND email = $2 AND is_active RETURNING id, email, display_name, role, is_active, invite_expires_at`,
+          [tenantId, email, hashToken(token), INVITE_HOURS]
+        );
+        return user ? { user, invite_path: `/inbox#invite=${token}` } : { status: 409, error: 'This email is already used by another login' };
+      });
+      if (result.error) return res.status(result.status).json({ error: result.error });
+      console.info(JSON.stringify({ audit: 'portal_owner_invited', tenant_id: tenantId, target_user_id: result.user.id, ip: req.ip }));
+      return res.status(201).json(result);
+    }));
+}

@@ -21,8 +21,8 @@ export function requireBearer(getToken) {
   };
 }
 
-/** Fixed-window, per-IP, in-memory limiter. Expired buckets are pruned so the map cannot grow without bound. */
-export function createRateLimiter({ windowMs, max, name }) {
+/** Fixed-window, in-memory limiter, per IP unless keyFn(req) says otherwise. Expired buckets are pruned so the map cannot grow without bound. */
+export function createRateLimiter({ windowMs, max, name, keyFn = (req) => req.ip }) {
   const buckets = new Map();
   const prune = setInterval(() => {
     const now = Date.now();
@@ -32,7 +32,7 @@ export function createRateLimiter({ windowMs, max, name }) {
 
   return (req, res, next) => {
     const now = Date.now();
-    const key = `${name}:${req.ip || 'unknown'}`;
+    const key = `${name}:${keyFn(req) || 'unknown'}`;
     let entry = buckets.get(key);
     if (!entry || entry.resetAt <= now) entry = { count: 0, resetAt: now + windowMs };
     entry.count += 1;
