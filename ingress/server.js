@@ -6,6 +6,7 @@ import pg from 'pg';
 import { createRateLimiter, logSecurityEvent, safeEqual } from './lib/security.js';
 import { createQueue } from './lib/queue.js';
 import { createTranscriberFromEnv } from './lib/transcriber.js';
+import { createMediaFinder } from './lib/images.js';
 import { DEFAULT_MEDIA_HOSTS } from './lib/media.js';
 import { createPipeline, parseWebhookPayload } from './pipeline.js';
 import { registerBillingWebhook } from './billing-webhook.js';
@@ -97,7 +98,7 @@ const tokenResolver = tokenKeyRing
   ? createTokenResolver({ runtimePool, keyRing: tokenKeyRing, fallbackToken: WHATSAPP_TOKEN || null })
   : null;
 console.log(`per-tenant WhatsApp tokens: ${tokenKeyRing ? `on (active key ${tokenKeyRing.activeKeyId})` : 'off (WHATSAPP_TOKEN for every tenant)'}`);
-const { processEvent, processStatus, processPreference, getToken, sendWhatsAppMessage, sendWhatsAppText, sendWhatsAppFile, fetchWhatsAppFile } = createPipeline({
+const { processEvent, processStatus, processPreference, getToken, sendWhatsAppMessage, sendWhatsAppText, sendWhatsAppFile, uploadWhatsAppFile, fetchWhatsAppFile } = createPipeline({
   runtimePool,
   ingressPool,
   transcriber,
@@ -226,15 +227,16 @@ console.log(`password reset emails: ${mailer ? 'on' : 'off (needs SMTP_HOST, SMT
 const campaignPlans = (process.env.CAMPAIGN_PLANS || 'growth,pro,custom').split(',').map((p) => p.trim()).filter(Boolean);
 const [fromHour, toHour] = (process.env.CAMPAIGN_HOURS || '8-20').split('-').map(Number);
 if (!(Number.isInteger(fromHour) && Number.isInteger(toHour) && fromHour >= 0 && fromHour < toHour && toHour <= 24)) throw new Error('CAMPAIGN_HOURS must look like 8-20');
-const campaignSender = createCampaignSender({ pool: runtimePool, sendWhatsAppMessage, plans: campaignPlans, fromHour, toHour });
+const mediaFor = createMediaFinder({ pool: runtimePool, uploadWhatsAppFile });
+const campaignSender = createCampaignSender({ pool: runtimePool, sendWhatsAppMessage, mediaFor, plans: campaignPlans, fromHour, toHour });
 campaignSender.start();
 // Clients may send events only to these hosts and their subdomains.
 const eventHosts = (process.env.EVENT_HOSTS || 'pabbly.com').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
-const automationRunner = createAutomationRunner({ pool: runtimePool, sendWhatsAppMessage, plans: campaignPlans, fromHour, toHour, eventHosts });
+const automationRunner = createAutomationRunner({ pool: runtimePool, sendWhatsAppMessage, mediaFor, plans: campaignPlans, fromHour, toHour, eventHosts });
 automationRunner.start();
 registerInboxRoutes(app, runtimePool, {
   campaigns: {
-    getToken, sendWhatsAppMessage, graphVersion: GRAPH_API_VERSION, plans: campaignPlans, hours: [fromHour, toHour],
+    getToken, sendWhatsAppMessage, mediaFor, appId: META_APP_ID || null, graphVersion: GRAPH_API_VERSION, plans: campaignPlans, hours: [fromHour, toHour],
     priceXaf: Number(process.env.CAMPAIGN_PRICE_XAF) || null
   },
   automation: { plans: campaignPlans, hours: [fromHour, toHour], eventHosts },

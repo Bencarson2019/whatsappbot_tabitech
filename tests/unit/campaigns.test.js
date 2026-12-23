@@ -43,7 +43,8 @@ test('templates: variables, fallbacks and the message sent to Meta', () => {
     { type: 'body', parameters: [{ type: 'text', text: 'cher client' }, { type: 'text', text: '20' }] }]);
   assert.equal(templateMessage({ name: 'n', language: 'fr', components: [{ type: 'BODY', text: 'Hi {{nom}}!' }], values: { nom: 'Ama' } })
     .template.components[0].parameters[0].parameter_name, 'nom');
-  assert.equal(describeTemplate([BODY, { type: 'HEADER', format: 'IMAGE' }]).supported, false);
+  assert.equal(describeTemplate([BODY, { type: 'HEADER', format: 'VIDEO' }]).supported, false);
+  assert.deepEqual([describeTemplate([BODY, { type: 'HEADER', format: 'IMAGE' }])].map((d) => [d.supported, d.image]), [[true, true]]);
   assert.equal(describeTemplate([BODY, { type: 'BUTTONS', buttons: [{ type: 'URL', url: 'https://x/{{1}}' }] }]).supported, false);
 });
 

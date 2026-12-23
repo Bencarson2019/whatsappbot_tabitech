@@ -187,7 +187,7 @@ export function registerAutomationRoutes(router, { staff, managers, idParam, han
       const t = UUID_RE.test(String(s.template_id))
         ? (await client.query('SELECT * FROM wa_templates WHERE tenant_id = $1::uuid AND id = $2::uuid', [req.staff.tenant_id, s.template_id])).rows[0] : null;
       const about = t && describeTemplate(t.components);
-      if (!about?.supported || t.status !== 'APPROVED') return { error: 'template_not_ready' };
+      if (!about?.supported || t.status !== 'APPROVED' || (about.image && !t.image_id)) return { error: 'template_not_ready' };
       const variables = cleanVariables(about.params, s.variables);
       if (!variables) return { error: 'missing_values' };
       steps.push({ after_minutes: after, template: { name: t.name, language: t.language, components: t.components, variables } });

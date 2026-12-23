@@ -174,3 +174,6 @@ a.primary.button { border-color: var(--accent); color: var(--panel); }
 .fields:empty { display: none; }
 .fields dt { color: var(--quiet); }
 .fields dd { margin: 0; overflow-wrap: anywhere; }
+.picture { display: block; max-width: 100%; max-height: 16rem; border-radius: 8px; margin-bottom: .6rem; }
+.wa-buttons span { display: block; text-align: center; color: var(--accent); border-top: 1px solid var(--line); padding: .4rem 0; font-weight: 600; }
+.poster { display: block; width: min(100%, 20rem); height: auto; margin: 1rem 0; border-radius: 8px; }

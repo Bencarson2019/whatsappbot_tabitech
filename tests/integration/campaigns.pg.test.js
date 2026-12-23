@@ -8,13 +8,14 @@ import pg from 'pg';
 import { registerInboxAdminRoutes, registerInboxRoutes } from '../../ingress/inbox.js';
 import { createPipeline } from '../../ingress/pipeline.js';
 import { createCampaignSender } from '../../ingress/campaign-sender.js';
+import { createMediaFinder } from '../../ingress/lib/images.js';
 import { json } from '../unit/helpers.js';
 
 const ADMIN_URL = process.env.INBOX_TEST_ADMIN_URL;
 const skip = !ADMIN_URL && 'set INBOX_TEST_ADMIN_URL to run';
 const PASSWORD = 'a long enough password';
 let admin; let pool; let server; let base; let A; let B; let pipeline; let sender;
-let sends = []; let claudeCalls = 0; let templates = []; let tier; let meta;
+let sends = []; let claudeCalls = 0; let templates = []; let tier; let meta; let uploads = []; let uploadAnswer;
 
 const refuse = (code, status = 400) => () => json({ error: { code, message: 'refused' } }, status);
 const accepted = () => json({ messages: [{ id: `wamid.OUT.${crypto.randomUUID()}` }] });
@@ -30,6 +31,9 @@ const fetchImpl = async (url, init = {}) => {
     return json({ data: templates });
   }
   if (u.searchParams.get('fields') === 'whatsapp_business_manager_messaging_limit') return tier();
+  if (u.pathname.endsWith('/uploads')) { uploads.push(`session ${u.searchParams.get('file_type')} ${u.searchParams.get('file_length')}`); return json({ id: 'upload:abc?sig=x' }); }
+  if (u.pathname.includes('/upload:')) { uploads.push(`sample ${init.headers.file_offset} ${init.body.length}`); return json({ h: '4::handle' }); }
+  if (u.pathname.endsWith('/media')) { uploads.push(`media ${u.pathname.split('/')[2]}`); return uploadAnswer(); }
   const body = JSON.parse(init.body);
   sends.push({ path: u.pathname, body });
   return meta(body);
@@ -77,17 +81,18 @@ before(async () => {
   await admin.query('TRUNCATE tenants CASCADE');
   pipeline = createPipeline({ runtimePool: pool, fetchImpl, getWhatsAppToken: async () => 'tok', config: { whatsappToken: 'tok', anthropicApiKey: 'ak', anthropicModel: 'm' } });
   const app = express();
+  const mediaFor = createMediaFinder({ pool, uploadWhatsAppFile: pipeline.uploadWhatsAppFile });
   const plans = ['growth', 'pro'];
-  registerInboxRoutes(app, pool, { ...pipeline, campaigns: { getToken: async () => 'tok', sendWhatsAppMessage: pipeline.sendWhatsAppMessage, fetchImpl, plans, hours: [0, 24] } });
+  registerInboxRoutes(app, pool, { ...pipeline, campaigns: { getToken: async () => 'tok', sendWhatsAppMessage: pipeline.sendWhatsAppMessage, mediaFor, appId: '12345', fetchImpl, plans, hours: [0, 24] } });
   registerInboxAdminRoutes(app, pool, { limiter: (_req, _res, next) => next() });
-  sender = createCampaignSender({ pool, sendWhatsAppMessage: pipeline.sendWhatsAppMessage, plans, fromHour: 0, toHour: 24 });
+  sender = createCampaignSender({ pool, sendWhatsAppMessage: pipeline.sendWhatsAppMessage, mediaFor, plans, fromHour: 0, toHour: 24 });
   await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
   base = `http://127.0.0.1:${server.address().port}`;
 });
 beforeEach(async () => {
   if (skip) return;
   await admin.query('TRUNCATE tenants CASCADE');
-  sends = []; claudeCalls = 0; templates = [PROMO]; meta = accepted;
+  sends = []; claudeCalls = 0; templates = [PROMO]; meta = accepted; uploads = []; uploadAnswer = () => json({ id: `media${uploads.length}` });
   tier = () => json({ whatsapp_business_manager_messaging_limit: 'TIER_2K' });
   A = await makeTenant('A', `pnA${crypto.randomInt(1e9)}`);
   B = await makeTenant('B', `pnB${crypto.randomInt(1e9)}`);
@@ -261,4 +266,93 @@ test('a client never reaches another client; agents cannot send campaigns; Start
   await admin.query("UPDATE tenants SET plan_code = 'growth' WHERE id = $1", [B.id]);
   await admin.query('DELETE FROM tenant_wa_credentials WHERE tenant_id = $1', [B.id]);
   assert.equal((await api(B, 'GET', '/templates')).body.reason, 'no_account');
+});
+
+const PNG = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from('picture')]);
+async function picture(t, data = PNG) {
+  const res = await fetch(`${base}/api/inbox/images`, { method: 'POST', headers: { cookie: t.owner, 'x-wa-inbox': '1', 'content-type': 'image/png' }, body: data });
+  return { status: res.status, body: await res.json() };
+}
+
+test('a picture template: created with a sample, sent with one upload, again after 25 days, never with another client\'s picture', { skip }, async () => {
+  const { body: { id: image } } = await picture(A);
+  assert.equal((await picture(A)).body.id, image, 'the same picture is stored once');
+  assert.equal((await picture(A, Buffer.from('<svg onload=alert(1)>'))).body.error, 'picture_type');
+  const form = { name: 'Noel', language: 'fr', category: 'MARKETING', body: 'Joyeuses fêtes !', image_id: image, link_text: 'Voir la boutique', link_url: 'https://boutique.cm/noel' };
+  assert.equal((await api(A, 'POST', '/templates', { ...form, link_url: 'http://boutique.cm' })).body.error, 'bad_template');
+  assert.equal((await api(B, 'POST', '/templates', form)).status, 404);
+  assert.equal((await api(B, 'GET', `/images/${image}`)).status, 404);
+  assert.equal((await api(A, 'POST', '/templates', form)).status, 201);
+  assert.deepEqual(uploads, [`session image/png ${PNG.length}`, `sample 0 ${PNG.length}`]);
+  const made = templates.find((x) => x.id === '902');
+  assert.deepEqual(made.components.map((c) => c.type), ['HEADER', 'BODY', 'BUTTONS']);
+  assert.deepEqual(made.components[2].buttons.map((b) => b.type), ['URL', 'QUICK_REPLY']);
+
+  made.status = 'APPROVED';
+  const shown = (await api(A, 'GET', '/templates')).body.templates.find((x) => x.name === 'noel');
+  assert.deepEqual([shown.supported, shown.image, shown.image_id], [true, true, image]);
+  const go = (t, extra) => api(t, 'POST', '/campaigns', { template_id: shown.id, name: 'Noël', client_ref: crypto.randomUUID(), ...extra });
+  await importCsv(A, `Téléphone\n${phones(3).join('\n')}`);
+  uploads = [];
+  await go(A);
+  await sender.runOnce();
+  assert.deepEqual([sends.length, uploads.length], [3, 1]);
+  assert.deepEqual(sends[0].body.template.components, [{ type: 'header', parameters: [{ type: 'image', image: { id: 'media1' } }] }]);
+  assert.match((await admin.query("SELECT content FROM wa_messages WHERE tenant_id = $1 LIMIT 1", [A.id])).rows[0].content, /^\[photo\] Joyeuses/);
+  await admin.query("UPDATE wa_images SET media_at = NOW() - INTERVAL '26 days'");
+  await go(A);
+  await sender.runOnce();
+  assert.deepEqual([sends.length, uploads.length], [6, 2]);
+
+  // Made in WhatsApp Manager, so without a stored picture: one must be chosen, and it must be the client's own.
+  templates = [{ ...made, name: 'manager', id: '950' }];
+  const other = (await api(B, 'GET', '/templates')).body.templates[0].id;
+  await importCsv(B, `Téléphone\n${phones(1, 50)[0]}`);
+  assert.equal((await go(B, { template_id: other })).body.error, 'missing_picture');
+  assert.equal((await go(B, { template_id: other, image_id: image })).status, 404);
+  assert.equal((await go(B, { template_id: other, image_id: (await picture(B)).body.id })).status, 201);
+});
+
+test('a picture Meta does not take is tried again later, and nobody is marked as reached', { skip }, async () => {
+  const image = (await picture(A)).body.id;
+  templates = [{ ...PROMO, components: [{ type: 'HEADER', format: 'IMAGE' }, ...PROMO.components] }];
+  await importCsv(A, `Téléphone\n${phones(1)[0]}`);
+  uploadAnswer = () => json({ error: { message: 'busy' } }, 500);
+  const { body: { id } } = await launch(A, { image_id: image });
+  await sender.runOnce();
+  assert.deepEqual([sends.length, await recipients(id)], [0, 'pending:1']);
+  uploadAnswer = () => json({ id: 'ok' });
+  await admin.query('UPDATE wa_campaign_recipients SET next_attempt_at = NOW()');
+  await sender.runOnce();
+  assert.deepEqual([sends.length, await recipients(id)], [1, 'sent:1']);
+});
+
+test('replies count once, for the last campaign, and refusals apart', { skip }, async () => {
+  const [p1, p2, p3] = phones(3);
+  await importCsv(A, `Téléphone\n${p1}\n${p2}\n${p3}`);
+  await importCsv(B, `Téléphone\n${p1}`);
+  await launch(A, { name: 'Ancienne' });
+  await launch(B);
+  await sender.runOnce();
+  await admin.query("UPDATE wa_campaign_recipients SET sent_at = sent_at - INTERVAL '1 day'");
+  await launch(A, { name: 'Nouvelle' });
+  await sender.runOnce();
+  await receive(A, p1, 'Combien ?');
+  await receive(A, p1, 'Et la livraison ?');
+  await receive(A, p2, 'STOP');
+  const of = async (t) => (await api(t, 'GET', '/campaigns')).body.campaigns.map((c) => [c.name, c.replied, c.refused]);
+  assert.deepEqual(await of(A), [['Nouvelle', 1, 1], ['Ancienne', 0, 0]]);
+  assert.deepEqual(await of(B), [['Promo', 0, 0]]);
+  await admin.query("UPDATE wa_campaign_recipients SET sent_at = sent_at - INTERVAL '8 days'");
+  await receive(A, p3, 'Bonjour');
+  assert.deepEqual((await of(A))[0], ['Nouvelle', 1, 1], 'a week later it is no longer an answer');
+});
+
+test('the link and QR code use only the client\'s own number, on every plan', { skip }, async () => {
+  await admin.query("UPDATE wa_phone_numbers SET display_phone_number = '+237 675 61 18 46' WHERE tenant_id = $1", [A.id]);
+  await admin.query("UPDATE tenants SET plan_code = 'starter' WHERE id = $1", [A.id]);
+  const { status, body } = await api(A, 'GET', `/qr?text=${encodeURIComponent('Bonjour & merci')}`);
+  assert.deepEqual([status, body.link, body.phone], [200, 'https://wa.me/237675611846?text=Bonjour%20%26%20merci', '+237675611846']);
+  assert.ok(body.rows.length >= 21 && body.rows.every((r) => r.length === body.rows.length && /^[01]+$/.test(r)));
+  assert.equal((await api(B, 'GET', `/qr?phone_number_id=${A.phone}`)).status, 404);
 });

@@ -1,7 +1,7 @@
 # Campaigns
 
 `https://<your domain>/campaigns` lets a client's owner and managers send an approved WhatsApp template to the customers
-who agreed to receive offers. French and English, phone and computer. It uses the inbox login. Needs `db/16_campaigns.sql`.
+who agreed to receive offers. French and English, phone and computer. It uses the inbox login. Needs `db/16_campaigns.sql` and `db/19_campaign_pictures.sql`.
 
 ## What a client needs
 
@@ -51,7 +51,28 @@ answers. When they do, the bot knows which offer they are answering. Campaigns d
 
 Managers write a template on the page and send it to WhatsApp for approval, or use one made in WhatsApp Manager. Offers
 always get a stop button. Fields (`{{1}}`) are filled with the customer's name, a column of the imported file, or a fixed
-text. Not supported yet: picture headers, links with variables, special buttons; those templates are listed but cannot be used.
+text. A template can also have:
+
+- **A picture** at the top (JPG or PNG, 5 MB). It is stored with the client's data and used for every campaign with that template, unless
+  the manager picks another one for a campaign. Meta deletes its own copy after 30 days, so the app uploads it again when needed.
+  Submitting such a template needs `META_APP_ID` (see `docs/connect-whatsapp.md`), because Meta wants a sample picture through our app.
+  Without it, a picture template made in WhatsApp Manager still works.
+- **A button that opens a page**: a fixed `https` address.
+
+Not supported yet: video and document headers, links with variables, special buttons; those templates are listed but cannot be used.
+
+## Results
+
+Each campaign shows how many messages were sent, received, read and failed, how many people **replied** and how many **refused offers**.
+A reply is the first message from a person within 7 days of the campaign, counted for the last campaign they got. Refusing offers in
+the conversation is counted apart, not as a reply. A stop chosen in WhatsApp's own settings is recorded, but not counted here. "Read" is a
+minimum: customers can switch read receipts off.
+
+## Link and QR code
+
+The **Link and QR code** tab works on every plan. It makes a `https://wa.me/...` link to the client's number, with a first message already
+written if wanted, a QR code, and an A5 poster in French and English to print. Nothing is stored. A first message that is one of
+the chatbot's words starts the chatbot.
 
 ## Contacts file
 
@@ -66,4 +87,4 @@ its own client's context. `tests/integration/campaigns.pg.test.js` checks this w
 
 ## Not in this phase
 
-Drip sequences, picture templates, and starting flows from a reply (phase 4).
+Showing which click-to-WhatsApp ad a customer came from.

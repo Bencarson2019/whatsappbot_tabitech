@@ -10,18 +10,19 @@ const paramsIn = (text) => [...new Set([...String(text ?? '').matchAll(PARAM_RE)
 const find = (components, type) => (components ?? []).find((c) => String(c?.type).toUpperCase() === type);
 
 /**
- * Reads a template's components. `supported` is false for what campaigns cannot fill in yet: picture headers,
- * variables outside the body, and special buttons.
+ * Reads a template's components. `supported` is false for what campaigns cannot fill in yet: video and document
+ * headers, variables outside the body, and special buttons. `image` means a picture must be sent along.
  */
 export function describeTemplate(components) {
   const body = find(components, 'BODY')?.text ?? '';
   const header = find(components, 'HEADER');
   const buttons = find(components, 'BUTTONS')?.buttons ?? [];
   const known = (components ?? []).every((c) => ['HEADER', 'BODY', 'FOOTER', 'BUTTONS'].includes(String(c?.type).toUpperCase()));
-  const plainHeader = !header || (String(header.format ?? 'TEXT').toUpperCase() === 'TEXT' && !paramsIn(header.text).length);
+  const format = header ? String(header.format ?? 'TEXT').toUpperCase() : null;
+  const plainHeader = !header || format === 'IMAGE' || (format === 'TEXT' && !paramsIn(header.text).length);
   const plainButtons = buttons.every((b) => ['QUICK_REPLY', 'PHONE_NUMBER', 'URL'].includes(String(b?.type).toUpperCase()) && !paramsIn(b.url).length);
   return {
-    header: header?.text ?? null, body, footer: find(components, 'FOOTER')?.text ?? null, buttons: buttons.map((b) => String(b.text ?? '')),
+    header: header?.text ?? null, image: format === 'IMAGE', body, footer: find(components, 'FOOTER')?.text ?? null, buttons: buttons.map((b) => String(b.text ?? '')),
     params: paramsIn(body), supported: Boolean(body && known && plainHeader && plainButtons)
   };
 }
@@ -60,10 +61,23 @@ export function renderTemplate(components, values) {
   return [header, filled, footer].filter(Boolean).join('\n\n');
 }
 
-export function templateMessage({ name, language, components, values }) {
-  const { params } = describeTemplate(components);
+/** `mediaId`: Meta's id of the picture, for a template with a picture. */
+export function templateMessage({ name, language, components, values, mediaId }) {
+  const { params, image } = describeTemplate(components);
   const parameters = params.map((p) => ({ type: 'text', ...(/^\d+$/.test(p) ? {} : { parameter_name: p }), text: values[p] }));
-  return { type: 'template', template: { name, language: { code: language }, ...(parameters.length ? { components: [{ type: 'body', parameters }] } : {}) } };
+  const filled = [
+    ...(image ? [{ type: 'header', parameters: [{ type: 'image', image: { id: mediaId } }] }] : []),
+    ...(parameters.length ? [{ type: 'body', parameters }] : [])
+  ];
+  return { type: 'template', template: { name, language: { code: language }, ...(filled.length ? { components: filled } : {}) } };
+}
+
+/** The address behind a link button: a plain https link, or null. */
+function cleanLink(value) {
+  try {
+    const url = new URL(String(value).trim());
+    return url.protocol === 'https:' && !url.username && !url.password && url.href.length <= 2000 && !paramsIn(decodeURI(url.href)).length ? url.href : null;
+  } catch { return null; }
 }
 
 const STOP_BUTTON = { fr: 'Stop offres', en: 'Stop offers' };
@@ -71,8 +85,9 @@ const STOP_BUTTON = { fr: 'Stop offres', en: 'Stop offers' };
 /**
  * Turns the simple form into Meta's create request, or returns null when Meta would refuse it. Marketing templates
  * always get a stop button; tapping it opts the customer out (consentIntent in lib/consent.js knows the words).
+ * imageHandle: what Meta returned for the sample picture. link_text and link_url: an optional button that opens a page.
  */
-export function newTemplate({ name, language, category, body, footer, examples }) {
+export function newTemplate({ name, language, category, body, footer, examples, link_text: linkText, link_url: linkUrl, imageHandle }) {
   const slug = String(name ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60);
   const text = String(body ?? '').trim().replace(/\r\n/g, '\n');
   const foot = String(footer ?? '').trim();
@@ -81,13 +96,22 @@ export function newTemplate({ name, language, category, body, footer, examples }
   const samples = params.map((_, i) => cleanValue(examples?.[i]));
   if (!slug || !['fr', 'en'].includes(language) || !['MARKETING', 'UTILITY'].includes(category)) return null;
   if (!text || text.length > MAX_BODY || foot.length > MAX_FOOTER || paramsIn(foot).length || !numbered || samples.some((s) => !s)) return null;
+  const label = String(linkText ?? '').trim();
+  const link = label || String(linkUrl ?? '').trim() ? cleanLink(linkUrl) : null;
+  if ((label || linkUrl) && (!link || !label || label.length > 25 || paramsIn(label).length)) return null;
+  // Meta wants quick replies together, after or before the other buttons.
+  const buttons = [
+    ...(link ? [{ type: 'URL', text: label, url: link }] : []),
+    ...(category === 'MARKETING' ? [{ type: 'QUICK_REPLY', text: STOP_BUTTON[language] }] : [])
+  ];
   if (/^\{\{[^}]*\}\}|\{\{[^}]*\}\}$/.test(text)) return null; // Meta: no variable at the very start or end
   return {
     name: slug, language, category, parameter_format: 'positional',
     components: [
+      ...(imageHandle ? [{ type: 'HEADER', format: 'IMAGE', example: { header_handle: [imageHandle] } }] : []),
       { type: 'BODY', text, ...(params.length ? { example: { body_text: [samples] } } : {}) },
       ...(foot ? [{ type: 'FOOTER', text: foot }] : []),
-      ...(category === 'MARKETING' ? [{ type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: STOP_BUTTON[language] }] }] : [])
+      ...(buttons.length ? [{ type: 'BUTTONS', buttons }] : [])
     ]
   };
 }

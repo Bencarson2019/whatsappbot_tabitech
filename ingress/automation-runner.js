@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { withTenant } from './lib/security.js';
 import { allowedEventUrl } from './automation.js';
-import { renderTemplate, templateMessage, valuesFor } from './lib/templates.js';
+import { describeTemplate, renderTemplate, templateMessage, valuesFor } from './lib/templates.js';
 
 const MAX_ATTEMPTS = 5;
 const TRY_LATER = new Set([2, 4, 80007, 130429, 131016, 131056, 131057]);
@@ -12,7 +12,7 @@ const TRY_LATER = new Set([2, 4, 80007, 130429, 131016, 131056, 131057]);
  * client's tenant context. A follow-up whose result is unclear is never sent again.
  */
 export function createAutomationRunner({
-  pool, sendWhatsAppMessage, plans, fromHour = 8, toHour = 20, eventHosts, releaseMinutes = 10, fetchImpl = fetch, intervalMs = 10_000
+  pool, sendWhatsAppMessage, mediaFor, plans, fromHour = 8, toHour = 20, eventHosts, releaseMinutes = 10, fetchImpl = fetch, intervalMs = 10_000
 }) {
   let running = null;
   let stopped = false;
@@ -36,6 +36,8 @@ export function createAutomationRunner({
                 c.last_phone_number_id, (SELECT n.phone_number_id FROM current_tenant_phone_numbers() n LIMIT 1) AS first_number,
                 (c.bot_paused AND (c.paused_until IS NULL OR c.paused_until > NOW())) AS paused,
                 COALESCE(c.last_user_msg_at > NOW() - INTERVAL '23 hours 55 minutes', FALSE) AS window_open,
+                (SELECT t.image_id FROM wa_templates t WHERE t.tenant_id = r.tenant_id AND t.name = f.steps->r.step->'template'->>'name'
+                   AND t.language = f.steps->r.step->'template'->>'language') AS image_id,
                 EXISTS (SELECT 1 FROM tenant_wa_credentials w WHERE w.tenant_id = r.tenant_id AND w.waba_id IS NOT NULL) AS own_account
          FROM wa_followup_runs r JOIN wa_followups f ON f.id = r.followup_id AND f.tenant_id = r.tenant_id
          JOIN wa_contacts c ON c.id = r.contact_id AND c.tenant_id = r.tenant_id
@@ -55,20 +57,23 @@ export function createAutomationRunner({
 
     const { template, text } = job.message;
     const values = template ? valuesFor(template.variables, job) : null;
+    const image = template ? describeTemplate(template.components).image : false;
+    const from = job.last_phone_number_id ?? job.first_number;
     let wamid = null;
     let error = null;
     try {
-      wamid = await sendWhatsAppMessage(tenantId, job.last_phone_number_id ?? job.first_number, { waId: job.wa_id, userId: job.wa_user_id },
-        template ? templateMessage({ ...template, values }) : { type: 'text', text: { preview_url: false, body: text } });
+      const mediaId = image ? await mediaFor(tenantId, job.image_id, from) : null;
+      wamid = await sendWhatsAppMessage(tenantId, from, { waId: job.wa_id, userId: job.wa_user_id },
+        template ? templateMessage({ ...template, values, mediaId }) : { type: 'text', text: { preview_url: false, body: text } });
     } catch (err) {
       error = err;
     }
     await withTenant(pool, tenantId, async (client) => {
-      if (error && (TRY_LATER.has(error.code) || error.status === 429) && job.attempts < MAX_ATTEMPTS) {
+      if (error && (TRY_LATER.has(error.code) || error.status === 429 || error.notSent) && job.attempts < MAX_ATTEMPTS) {
         await finish(client, "status = 'waiting', next_at = NOW() + make_interval(mins => $3)", [5 * job.attempts]);
         return;
       }
-      if (error && (error.name === 'TokenError' || (error.status >= 400 && error.status < 500))) {
+      if (error && (error.notSent || error.name === 'TokenError' || (error.status >= 400 && error.status < 500))) {
         console.error('follow-up refused', { tenantId, runId: id, error: error.message });
         await finish(client, "status = 'stopped', stop_reason = 'failed'");
         return;
@@ -76,7 +81,7 @@ export function createAutomationRunner({
       await client.query(
         `INSERT INTO wa_messages (tenant_id, contact_id, wa_message_id, role, content, metadata, sender_type, message_type, delivery_status, delivery_error)
          VALUES ($1::uuid, $2::uuid, $3, 'assistant', $4, jsonb_build_object('followup_id', $5::text), 'bot', $6, $7, $8)`,
-        [tenantId, job.contact_id, wamid, template ? renderTemplate(template.components, values) : text, job.followup_id,
+        [tenantId, job.contact_id, wamid, template ? (image ? '[photo] ' : '') + renderTemplate(template.components, values) : text, job.followup_id,
           template ? 'template' : 'text', error ? 'unknown' : 'sent', error ? String(error.message).slice(0, 300) : null]
       );
       if (error) await finish(client, "status = 'stopped', stop_reason = 'unknown'");
