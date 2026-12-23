@@ -66,5 +66,6 @@ that will not fix themselves (bad number, template not approved) stop at once. C
 
 - Stripe / Paystack tenants get no WhatsApp past-due notice (the pay link only does Flutterwave / Tranzak).
 - `rollover_tenant_billing_periods()` keeps `trialing` tenants rolling forever: trials never end on their own.
-  Decide a trial length, then end trials in rollover (they become `past_due` and get the notice).
+  The trial length is 14 days (decided 23 Dec 2026), but the code does not enforce it yet. Until rollover ends trials,
+  set finished ones to `past_due` by hand (they then get the notice).
 - The bot's own replies keep working for paid tenants only; a past-due client's customers simply get no AI reply.
