@@ -4,7 +4,8 @@ import { strFromU8, unzipSync } from 'fflate';
 
 const MAX_XML = 30 * 1024 * 1024; // unpacked: a small file can hide gigabytes
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
-const plain = (xml) => xml.replace(/<[^>]*>/g, '').replace(/&(?:#x([0-9a-f]+)|#(\d+)|(\w+));/gi, (all, hex, dec, name) => {
+// Keeps only what stands between tags, so a broken or nested tag can never end up in the text.
+const plain = (xml) => Array.from(xml.matchAll(/(?:^|>)([^<>]*)/g), (m) => m[1]).join('').replace(/&(?:#x([0-9a-f]+)|#(\d+)|(\w+));/gi, (all, hex, dec, name) => {
   if (name) return ENTITIES[name] ?? all;
   const code = hex ? parseInt(hex, 16) : Number(dec);
   return code <= 0x10ffff ? String.fromCodePoint(code) : '';

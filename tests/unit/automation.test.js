@@ -77,6 +77,7 @@ test('documents: PDF, Word, Excel and text files are read; hostile and unknown f
   const docx = zip({ 'word/document.xml': '<w:p><w:r><w:t>Horaires &amp; jours</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:t>Lundi</w:t></w:p></w:tc><w:tc><w:p><w:t>8h</w:t></w:p></w:tc></w:tr></w:tbl>' });
   assert.equal(documentKind(docx, 'a.docx'), 'docx');
   assert.match(await extractText(docx, 'docx'), /Horaires & jours\nLundi \| 8h/);
+  assert.equal(await extractText(zip({ 'word/document.xml': '<w:t>Prix <scr<b>ipt x</w:t>: 5 &lt; 6 <script' }), 'docx'), 'Prix ipt x: 5 < 6 ');
   const xlsx = zip({
     'xl/sharedStrings.xml': '<sst><si><t>Ciment</t></si></sst>',
     'xl/worksheets/sheet1.xml': '<sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1"/><c r="C1"><v>5200</v></c></row></sheetData>'
