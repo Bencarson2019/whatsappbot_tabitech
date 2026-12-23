@@ -29,9 +29,9 @@ echo "PASS security headers"
 summary="$base/api/portal/summary?tenant_id=00000000-0000-4000-8000-000000000000"
 status() { curl -s -o /dev/null -w '%{http_code}' "$@" "$summary"; }
 [ "$(status)" = 401 ] || fail "portal without a token"
-[ "$(status -H 'Authorization: Bearer ci-admin-token')" = 404 ] || fail "portal with the right token"
+[ "$(status -H "Authorization: Bearer $ADMIN_API_TOKEN")" = 404 ] || fail "portal with the right token"
 for _ in $(seq 10); do status -H 'Authorization: Bearer wrong' >/dev/null; done
-[ "$(status -H 'Authorization: Bearer ci-admin-token')" = 429 ] || fail "lockout after 10 wrong tokens"
+[ "$(status -H "Authorization: Bearer $ADMIN_API_TOKEN")" = 429 ] || fail "lockout after 10 wrong tokens"
 echo "PASS admin login and lockout"
 
 grep -q '"security_event":"webhook_signature_invalid"' "$log" || fail "bad signature was not logged"
