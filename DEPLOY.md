@@ -3,6 +3,7 @@
 Step-by-step guide for running the whole stack on one Hostinger KVM VPS:
 
 - **Node.js app** (`ingress/server.js`) under systemd, listening on `127.0.0.1:3000`
+- **Retry worker** (`ingress/retry-worker.js`), a second systemd service that retries failed messages
 - **PostgreSQL 16** with **pg_cron**, listening on `127.0.0.1:5432`
 - **PgBouncer** in **transaction** pooling mode on `127.0.0.1:6432` (the app connects here)
 - **Caddy** on ports 80/443 for automatic HTTPS, reverse-proxying to the app
@@ -18,7 +19,7 @@ Everything in `<ANGLE_BRACKETS>` is a placeholder. Never commit real values. Gen
 | `<VPS_IP>` | Public IPv4 of the VPS |
 | `api.example.com` | The subdomain that will serve the bot |
 | `<ADMIN_SSH_USER>` | Your non-root login user on the VPS |
-| `<PW_RUNTIME>`, `<PW_INGRESS>`, `<PW_BILLING>`, `<PW_ADMIN>` | Database passwords |
+| `<PW_RUNTIME>`, `<PW_INGRESS>`, `<PW_BILLING>`, `<PW_ADMIN>`, `<PW_DLQ>` | Database passwords |
 | `<META_APP_SECRET>`, `<WHATSAPP_TOKEN>`, `<WHATSAPP_VERIFY_TOKEN>` | Meta app values |
 | `<ANTHROPIC_API_KEY>` | Anthropic API key |
 | `<STRIPE_WEBHOOK_SECRET>`, `<PAYSTACK_SECRET_KEY>` | Billing provider secrets |
@@ -50,7 +51,8 @@ Read these first. Items 1 and 3 have since been built; items 2, 4 and 5 still ap
 4. **Portal is internal-only.** It uses one shared `ADMIN_API_TOKEN` and takes `tenant_id` from the request.
    Do not give that token to tenants.
 5. **In-memory queue.** A crash between the 200 ACK and the reply loses that reply. Restarts during traffic
-   (deploys) should be rare and quick.
+   (deploys) should be rare and quick. Failures the app catches are retried by the retry worker
+   ([step 8](#8-systemd-unit)).
 
 ---
 
@@ -265,6 +267,26 @@ $PSQL -f db/07_prepaid_mobile_money_billing.sql
 $PSQL -f db/08_billing_notices.sql
 # 9. Per-tenant WhatsApp tokens (only needed for clients on their own Meta Business; harmless otherwise)
 $PSQL -f db/09_tenant_whatsapp_tokens.sql
+# 10. Retry schedule and roles for the retry worker
+$PSQL -f db/10_dead_letter_retry.sql
+```
+
+Create the retry worker's login (`db/10` creates the `wa_dlq_worker` group role it belongs to):
+
+```sql
+-- sudo -u postgres psql -d whatsappbot
+CREATE ROLE wa_dlq_app LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE IN ROLE wa_dlq_worker;
+\password wa_dlq_app
+GRANT CONNECT ON DATABASE whatsappbot TO wa_dlq_app;
+```
+
+Add its owner role to the reject block at the top of `pg_hba.conf` (step 4), then run
+`sudo systemctl reload postgresql@16-main`:
+
+```
+local   all   wa_dlq_owner                   reject
+host    all   wa_dlq_owner     0.0.0.0/0     reject
+host    all   wa_dlq_owner     ::/0          reject
 ```
 
 Grants the migrations don't cover (base tables and the admin role):
@@ -327,7 +349,7 @@ Build the auth file from the SCRAM secrets Postgres already stores (no plaintext
 ```bash
 sudo -u postgres psql -d whatsappbot -AtX -c "
   SELECT format('\"%s\" \"%s\"', rolname, rolpassword) FROM pg_authid
-  WHERE rolname IN ('wa_bot_runtime','wa_ingress_router','wa_billing_app','wa_admin');" \
+  WHERE rolname IN ('wa_bot_runtime','wa_ingress_router','wa_billing_app','wa_admin','wa_dlq_app');" \
 | sudo tee /etc/pgbouncer/userlist.txt >/dev/null
 sudo chown postgres:postgres /etc/pgbouncer/userlist.txt
 sudo chmod 600 /etc/pgbouncer/userlist.txt
@@ -383,7 +405,7 @@ sudo mkdir -p /opt/whatsappbot /etc/whatsappbot
 sudo chown wabot:wabot /opt/whatsappbot
 
 # Code (read-only deploy key or HTTPS token for a private repo)
-sudo -u wabot git clone https://github.com/bencarson2019/whatsappbot_tabitech.git /opt/whatsappbot/app
+sudo -u wabot git clone --branch main https://github.com/bencarson2019/whatsappbot_tabitech.git /opt/whatsappbot/app
 cd /opt/whatsappbot/app
 sudo -u wabot npm ci --omit=dev
 sudo -u wabot npm run check
@@ -446,6 +468,9 @@ BILLING_PLAN_MAP={"<stripe_price_id_starter>":"starter","<stripe_price_id_growth
 
 # Admin API (onboarding + internal portal)
 ADMIN_API_TOKEN=<ADMIN_API_TOKEN>
+
+# Retry worker (docs/retry-worker.md lists the optional DLQ_* settings)
+DLQ_DATABASE_URL=postgres://wa_dlq_app:<PW_DLQ>@127.0.0.1:6432/whatsappbot
 
 # Worker queue
 WORKER_CONCURRENCY=8
@@ -514,6 +539,15 @@ curl -s http://127.0.0.1:3000/health  # {"ok":true}
 
 Port 3000 is blocked by UFW, so only Caddy can reach it.
 
+Retry worker: create `/etc/systemd/system/whatsappbot-retry.service` with the unit in
+[docs/retry-worker.md](docs/retry-worker.md#3-systemd-service), then:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now whatsappbot-retry
+journalctl -u whatsappbot-retry -f    # "dlq retry worker ... starting"
+```
+
 Deploying an update:
 
 ```bash
@@ -521,7 +555,7 @@ cd /opt/whatsappbot/app
 sudo -u wabot git pull --ff-only
 sudo -u wabot npm ci --omit=dev && sudo -u wabot npm run check
 # run any new db/ files as in step 5, BEFORE restarting
-sudo systemctl restart whatsappbot
+sudo systemctl restart whatsappbot whatsappbot-retry
 ```
 
 ## 9. Caddy (HTTPS)
@@ -728,12 +762,13 @@ Never point the smoke test at a real tenant's number: it creates a contact and m
 
 ## 15. Go-live checklist
 
-- [ ] All files `db/00` to `db/09` run and gap 2 in section 0 handled; base schema and pg_cron job verified (`cron.job_run_details` shows a successful run)
+- [ ] All files `db/00` to `db/10` run and gap 2 in section 0 handled; base schema and pg_cron job verified (`cron.job_run_details` shows a successful run)
 - [ ] `ssh root@` refused, password SSH refused, `ufw status` shows only 22/80/443
 - [ ] `psql` from outside the VPS to 5432/6432 times out
 - [ ] RLS query in step 5 shows `t / t` for all five tables; runtime and ingress roles have `rolbypassrls = f`
 - [ ] `apply_billing_transition` executable only by `wa_billing_webhook`
 - [ ] `https://api.example.com/health` OK with a valid certificate
+- [ ] `systemctl is-active whatsappbot whatsappbot-retry` prints `active` twice
 - [ ] Meta webhook verified, `messages` field subscribed, app subscribed to the WABA, app in Live mode
 - [ ] Stripe/Paystack test events return 200 and appear in `billing_events` with status `applied`
 - [ ] `billing_paused_notice` and `billing_renewal_reminder` templates approved in French and English
