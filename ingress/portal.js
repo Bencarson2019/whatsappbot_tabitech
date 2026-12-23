@@ -20,7 +20,7 @@ export function registerPortalRoutes(app, runtimePool, { limiter = createRateLim
     try {
       const data = await withTenant(runtimePool, req.portalTenantId, async (client) => {
         const tenant = (await client.query(
-          'SELECT id, business_name, plan_code, subscription_status, ai_replies_used, monthly_ai_reply_quota, billing_period_end FROM tenants WHERE id = $1::uuid',
+          'SELECT id, business_name, plan_code, subscription_status, ai_replies_used, monthly_ai_reply_quota, billing_period_end, trial_ends_at FROM tenants WHERE id = $1::uuid',
           [req.portalTenantId]
         )).rows[0];
         if (!tenant) return null;

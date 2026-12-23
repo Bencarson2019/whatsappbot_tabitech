@@ -15,10 +15,12 @@ Multi-tenant WhatsApp Cloud API + Claude + PostgreSQL (RLS) service.
   8. `08_billing_notices.sql` client billing contact, renewal-reminder / past-due notice queue, "Pay now" checkout lookup
   9. `09_tenant_whatsapp_tokens.sql` encrypted per-tenant WhatsApp access tokens (`tenant_wa_credentials`, FORCE RLS)
   10. `10_dead_letter_retry.sql` retry schedule + lease columns on `wa_dead_letters`, `claim_wa_dead_letters()`, roles `wa_dlq_owner` / `wa_dlq_worker`
+  11. `11_free_trial_end.sql` 14-day free trial (`trial_ends_at`), current `rollover_tenant_billing_periods()`; run it again after any re-run of `03` or `07`
 - `ingress/` Express service (`server.js` routes, `pipeline.js` message processing, `billing-webhook.js` + `billing-prepaid.js` (Flutterwave/Tranzak), `billing-checkout.js` ("Pay now" links), `billing-notices.js` (WhatsApp reminders), `onboarding.js`, `portal.js`; `lib/media.js` WhatsApp media download, `lib/transcriber.js` speech-to-text)
 - `public/` static pages (external scripts only, for `script-src 'self'`)
 - `tests/smoke-test.sh` webhook smoke test; `tests/unit/` offline unit tests (`npm test`, mocked network and database)
 - `docs/voice-notes.md` voice-note transcription: flow, provider choice, cost
+- `docs/free-trial.md` 14-day free trial: what happens when it ends, how to extend it
 - `docs/per-tenant-whatsapp-tokens.md` clients on their own Meta Business / WABA: encrypted per-tenant tokens, admin API, key rotation, Embedded Signup plan
 - `ingress/retry-worker.js` + `ingress/lib/dlq-retry.js` separate process that retries failed messages from `wa_dead_letters`; see `docs/retry-worker.md` (systemd unit, `DLQ_*` settings, role)
 

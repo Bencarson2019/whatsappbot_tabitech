@@ -15,6 +15,7 @@
     <input name="billing_contact_wa_id" inputmode="tel" placeholder="Owner WhatsApp for billing notices, e.g. 2376XXXXXXXX (optional)"/>
     <input name="billing_email" type="email" placeholder="Billing email, needed for Flutterwave (optional)"/>
     <select name="billing_language"><option value="fr" selected>Billing notices in French</option><option value="en">Billing notices in English</option></select>
+    <select name="subscription_status" required><option value="" selected disabled>Free trial or paid?</option><option value="trialing">14-day free trial</option><option value="active">Active, no trial</option></select>
     <textarea name="system_prompt" required>Concise WhatsApp assistant.</textarea>
     <button type="submit">Provision</button>
   </form>
