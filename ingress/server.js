@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import pg from 'pg';
-import { createRateLimiter, safeEqual } from './lib/security.js';
+import { createRateLimiter, logSecurityEvent, safeEqual } from './lib/security.js';
 import { createQueue } from './lib/queue.js';
 import { createTranscriberFromEnv } from './lib/transcriber.js';
 import { DEFAULT_MEDIA_HOSTS } from './lib/media.js';
@@ -127,6 +127,7 @@ app.get('/webhooks/whatsapp', webhookLimiter, (req, res) => {
 // Raw-body routes are registered before anything that parses JSON and carry their own parsers.
 app.post('/webhooks/whatsapp', webhookLimiter, express.raw({ type: '*/*', limit: '1mb' }), (req, res) => {
   if (!Buffer.isBuffer(req.body) || !verifyMetaSignature(req.body, req.get('x-hub-signature-256'))) {
+    logSecurityEvent('webhook_signature_invalid', req);
     return res.status(401).send('Invalid signature');
   }
   res.status(200).send('EVENT_RECEIVED');

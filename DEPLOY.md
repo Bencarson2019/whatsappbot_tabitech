@@ -560,6 +560,17 @@ sudo -u wabot npm ci --omit=dev && sudo -u wabot npm run check
 sudo systemctl restart whatsappbot whatsappbot-retry
 ```
 
+To have GitHub do this after every checked change to `main`, with automatic rollback, see [docs/ci-cd.md](docs/ci-cd.md).
+
+Block addresses that keep guessing the admin token (uses the fail2ban from step 2):
+
+```bash
+cd /opt/whatsappbot/app/ops/fail2ban
+sudo install -m 644 filter-whatsappbot.conf /etc/fail2ban/filter.d/whatsappbot.conf
+sudo install -m 644 jail-whatsappbot.conf /etc/fail2ban/jail.d/whatsappbot.conf
+sudo systemctl restart fail2ban && sudo fail2ban-client status whatsappbot
+```
+
 ## 9. Caddy (HTTPS)
 
 ```bash
@@ -780,6 +791,7 @@ Never point the smoke test at a real tenant's number: it creates a contact and m
 - [ ] For each client: own token stored, and an active payment method on the client's WABA
 - [ ] Stripe/Paystack test events return 200 and appear in `billing_events` with status `applied`
 - [ ] `billing_paused_notice` and `billing_renewal_reminder` templates approved in French and English
+- [ ] `fail2ban-client status whatsappbot` works, and you have read [docs/breach-response.md](docs/breach-response.md)
 - [ ] Nightly dump present, off-site copy present, one restore tested
 - [ ] Smoke test passed on the staging tenant, staging tenant deleted
 - [ ] Hostinger snapshot taken after the first clean deploy
