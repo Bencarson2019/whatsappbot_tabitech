@@ -37,12 +37,12 @@ Never edit `billing_period_end` of a trial: it follows `trial_ends_at`. Setting 
 a new `trial_ends_at` does not restart it.
 
 To change the length for new trials, edit `c_trial` in `db/11_free_trial_end.sql` and run the file again (and update
-the form label). Running `03` or `07` again brings back an older rollover in which trials never end; run `11` after them.
+the form label). Running `03` or `07` again brings back an older rollover in which trials never end; run `11`, then `14`, after them.
 
 When `11` is first installed, trials that already exist end 14 days after the client was created, or 3 days after the
 migration if that is later.
 
 ## Not covered
 
-A client created as `active` who never pays through a provider is still renewed every month by the rollover.
-Use `trialing` for anyone who has not paid yet.
+Since `db/14_billing_fixes.sql`, a client created as `active` gets one month, then needs a payment like everyone else.
+Record cash with [manual-payments.md](manual-payments.md).

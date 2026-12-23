@@ -72,14 +72,15 @@ export function verifyTranzak(payload, authKey, appId) {
 }
 
 // ------------------------------------------------------------------ provider API clients
-async function callJson(fetchImpl, url, init, label) {
+async function callJson(fetchImpl, url, init, label, { allow401 = false } = {}) {
   let res;
   try {
     res = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(API_TIMEOUT_MS) });
   } catch (err) {
     throw new TransientError(`${label}: ${err.message}`);
   }
-  if (res.status >= 500 || res.status === 429) throw new TransientError(`${label}: HTTP ${res.status}`);
+  // 401/403 means our own key is wrong or expired: keep the provider retrying until it is fixed, or the payment is lost.
+  if (res.status >= 500 || res.status === 429 || (res.status === 403 || (res.status === 401 && !allow401))) throw new TransientError(`${label}: HTTP ${res.status}`);
   let body = null;
   try {
     body = await res.json();
@@ -146,21 +147,22 @@ export function createTranzakClient({ appId, appKey, baseUrl = 'https://dsapi.tr
     return t;
   }
 
-  async function details(requestId, bearer) {
+  async function details(requestId, bearer, lastTry = false) {
     return callJson(
       fetchImpl,
       `${baseUrl}/xp021/v1/request/details?requestId=${encodeURIComponent(requestId)}`,
       { method: 'GET', headers: { Authorization: `Bearer ${bearer}`, 'X-App-ID': appId, Accept: 'application/json' } },
-      'tranzak details'
+      'tranzak details',
+      { allow401: !lastTry }
     );
   }
 
   async function authed(path, init, label) {
-    const send = async (bearer) => callJson(fetchImpl, `${baseUrl}${path}`, {
+    const send = async (bearer, allow401) => callJson(fetchImpl, `${baseUrl}${path}`, {
       ...init, headers: { ...(init.headers ?? {}), Authorization: `Bearer ${bearer}`, 'X-App-ID': appId, Accept: 'application/json' }
-    }, label);
-    let res = await send(await token());
-    if (res.status === 401) res = await send(await token(true));
+    }, label, { allow401 });
+    let res = await send(await token(), true);
+    if (res.status === 401) res = await send(await token(true), false);
     return res;
   }
 
@@ -180,7 +182,7 @@ export function createTranzakClient({ appId, appKey, baseUrl = 'https://dsapi.tr
     async requestDetails(requestId) {
       if (!/^[A-Za-z0-9_-]{4,64}$/.test(String(requestId))) return null;
       let res = await details(requestId, await token());
-      if (res.status === 401) res = await details(requestId, await token(true)); // token revoked early
+      if (res.status === 401) res = await details(requestId, await token(true), true); // token revoked early
       if (!res.ok || res.body?.success === false || !res.body?.data) return null;
       return res.body.data;
     }

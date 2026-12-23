@@ -9,6 +9,7 @@ import { createTranscriberFromEnv } from './lib/transcriber.js';
 import { DEFAULT_MEDIA_HOSTS } from './lib/media.js';
 import { createPipeline, parseWebhookPayload } from './pipeline.js';
 import { registerBillingWebhook } from './billing-webhook.js';
+import { registerManualPaymentRoute } from './billing-manual.js';
 import { registerCheckoutRoutes } from './billing-checkout.js';
 import { createBillingNoticeSender } from './billing-notices.js';
 import { registerOnboardingRoute } from './onboarding.js';
@@ -30,6 +31,7 @@ const {
   GRAPH_API_VERSION = 'v26.0',
   ANTHROPIC_API_KEY,
   ANTHROPIC_MODEL = 'claude-sonnet-5-5',
+  ANTHROPIC_EFFORT = 'low', // empty = not sent, for older models that reject it
   DATABASE_URL,
   INGRESS_DATABASE_URL,
   BILLING_DATABASE_URL,
@@ -37,6 +39,7 @@ const {
   ADMIN_API_TOKEN,
   WORKER_CONCURRENCY = '8',
   MAX_QUEUED_EVENTS = '1000',
+  SHUTDOWN_TIMEOUT_MS = '60000',
   MAX_AUDIO_BYTES = String(2 * 1024 * 1024),
   MEDIA_TIMEOUT_MS = '15000',
   MEDIA_HOST_ALLOWLIST,
@@ -50,9 +53,18 @@ if (!META_APP_SECRET || (!WHATSAPP_TOKEN && !tokenKeyRing) || !ANTHROPIC_API_KEY
 }
 
 // runtimePool: wa_bot_runtime (RLS-bound). ingressPool: wa_ingress_router (resolve_wa_tenant / delivery statuses).
-const runtimePool = new Pool({ connectionString: DATABASE_URL });
-const ingressPool = INGRESS_DATABASE_URL ? new Pool({ connectionString: INGRESS_DATABASE_URL }) : runtimePool;
+const pools = [];
+function createPool(name, connectionString) {
+  const pool = new Pool({ connectionString, connectionTimeoutMillis: 10_000 });
+  // Without a listener, a database restart (idle connection dropped) would crash the whole process.
+  pool.on('error', (err) => console.error(`idle database connection lost (${name})`, err.message));
+  pools.push(pool);
+  return pool;
+}
+const runtimePool = createPool('runtime', DATABASE_URL);
+const ingressPool = INGRESS_DATABASE_URL ? createPool('ingress', INGRESS_DATABASE_URL) : runtimePool;
 
+let stopping = false;
 const app = express();
 if (TRUST_PROXY === 'true' || TRUST_PROXY === '1') app.set('trust proxy', 1);
 app.disable('x-powered-by');
@@ -77,6 +89,7 @@ const { processEvent, processStatus, sendWhatsAppText, sendWhatsAppFile, fetchWh
     graphVersion: GRAPH_API_VERSION,
     anthropicApiKey: ANTHROPIC_API_KEY,
     anthropicModel: ANTHROPIC_MODEL,
+    anthropicEffort: ANTHROPIC_EFFORT,
     fetchTimeoutMs: 20_000,
     mediaTimeoutMs: Number(MEDIA_TIMEOUT_MS),
     maxAudioBytes: Number(MAX_AUDIO_BYTES),
@@ -132,17 +145,24 @@ app.post('/webhooks/whatsapp', webhookLimiter, express.raw({ type: '*/*', limit:
     logSecurityEvent('webhook_signature_invalid', req);
     return res.status(401).send('Invalid signature');
   }
-  res.status(200).send('EVENT_RECEIVED');
 
   let payload;
   try {
     payload = JSON.parse(req.body.toString('utf8'));
   } catch (err) {
     console.error('webhook body is not valid JSON', err.message);
-    return;
+    return res.status(200).send('EVENT_RECEIVED'); // delivering it again would not help
   }
 
+  // No database work before the ACK. When the queue is full or the app is stopping, refuse instead: Meta delivers a
+  // refused webhook again later, and never one that got a 200.
   const { messages, statuses } = parseWebhookPayload(payload);
+  if (stopping || !queue.hasRoom(messages.length + statuses.length)) {
+    console.error(stopping ? 'stopping: webhook refused, Meta will deliver it again' : 'queue full: webhook refused, Meta will deliver it again');
+    return res.status(503).send('Busy');
+  }
+  res.status(200).send('EVENT_RECEIVED');
+
   for (const evt of messages) enqueue(() => processEvent(evt), `${evt.kind} message ${evt.wamid}`);
   for (const status of statuses) {
     const label = `status ${status.id}`;
@@ -154,9 +174,10 @@ app.post('/webhooks/whatsapp', webhookLimiter, express.raw({ type: '*/*', limit:
 });
 
 if (BILLING_DATABASE_URL) {
-  const billingPool = new Pool({ connectionString: BILLING_DATABASE_URL });
+  const billingPool = createPool('billing', BILLING_DATABASE_URL);
   const billing = registerBillingWebhook(app, billingPool);
   const checkout = registerCheckoutRoutes(app, billingPool, billing);
+  if (ADMIN_API_TOKEN) registerManualPaymentRoute(app, billingPool, { limiter: adminLimiter });
   const { BILLING_NOTICE_PHONE_NUMBER_ID, BILLING_REMINDER_DAYS = '3', BILLING_PAST_DUE_COOLDOWN_HOURS = '72' } = process.env;
   // Notices go from our own number, so they always use the shared WHATSAPP_TOKEN, never a tenant's token.
   if (checkout && BILLING_NOTICE_PHONE_NUMBER_ID && WHATSAPP_TOKEN) {
@@ -188,7 +209,7 @@ registerInboxRoutes(app, runtimePool, {
 if (ADMIN_API_TOKEN) {
   registerInboxAdminRoutes(app, runtimePool, { limiter: adminLimiter });
   if (ADMIN_DATABASE_URL) {
-    const adminPool = new Pool({ connectionString: ADMIN_DATABASE_URL });
+    const adminPool = createPool('admin', ADMIN_DATABASE_URL);
     registerOnboardingRoute(app, adminPool, { limiter: adminLimiter });
     registerWhatsAppTokenRoutes(app, adminPool, {
       keyRing: tokenKeyRing, tokenResolver, graphVersion: GRAPH_API_VERSION, limiter: adminLimiter
@@ -199,4 +220,27 @@ if (ADMIN_API_TOKEN) {
 
 app.use(publicLimiter, express.static(path.join(__dirname, '../public'), { extensions: ['html'] }));
 
-app.listen(Number(PORT), () => console.log(`Listening on :${PORT}`));
+// Malformed requests (bad JSON, bad URL encoding, body too large) end here: a short JSON answer, no stack trace.
+app.use((err, _req, res, next) => {
+  if (res.headersSent) return next(err);
+  const status = err.status >= 400 && err.status < 500 ? err.status : 500;
+  if (status === 500) console.error('unhandled request error', err);
+  return res.status(status).json({ error: status === 500 ? 'Internal error' : 'Bad request' });
+});
+
+const server = app.listen(Number(PORT), () => console.log(`Listening on :${PORT}`));
+
+// Messages are already ACKed when they are queued, so finish them before exiting (systemd sends SIGTERM on restart).
+async function shutdown(signal) {
+  if (stopping) return;
+  stopping = true;
+  console.log(`${signal} received, finishing ${queue.size()} queued event(s)`);
+  server.close();
+  server.closeIdleConnections();
+  const drained = await queue.drain(Number(SHUTDOWN_TIMEOUT_MS));
+  if (!drained) console.error(`stopped with ${queue.size()} event(s) unfinished`);
+  await Promise.allSettled(pools.map((pool) => pool.end()));
+  process.exit(drained ? 0 : 1);
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
