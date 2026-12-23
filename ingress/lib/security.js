@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { rateLimit } from 'express-rate-limit';
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -78,25 +79,18 @@ export function requireBearer(getToken, { lock = adminLock } = {}) {
   };
 }
 
-/** Fixed-window, in-memory limiter, per IP unless keyFn(req) says otherwise. Expired buckets are pruned so the map cannot grow without bound. */
+/**
+ * Fixed-window, in-memory limiter, per IP unless keyFn says otherwise. Built on express-rate-limit, which the code
+ * scanner recognises, so a route without a limiter shows up as an alert.
+ */
 export function createRateLimiter({ windowMs, max, name, keyFn = (req) => req.ip }) {
-  const buckets = new Map();
-  const prune = setInterval(() => {
-    const now = Date.now();
-    for (const [key, entry] of buckets) if (entry.resetAt <= now) buckets.delete(key);
-  }, Math.max(windowMs, 10_000));
-  prune.unref();
-
-  return (req, res, next) => {
-    const now = Date.now();
-    const key = `${name}:${keyFn(req) || 'unknown'}`;
-    let entry = buckets.get(key);
-    if (!entry || entry.resetAt <= now) entry = { count: 0, resetAt: now + windowMs };
-    entry.count += 1;
-    buckets.set(key, entry);
-    if (entry.count > max) return res.status(429).json({ error: 'Too many requests' });
-    return next();
-  };
+  return rateLimit({
+    windowMs,
+    limit: max,
+    keyGenerator: (req) => `${name}:${keyFn(req) || 'unknown'}`,
+    legacyHeaders: false,
+    handler: (_req, res) => res.status(429).json({ error: 'Too many requests' })
+  });
 }
 
 /** Runs fn inside BEGIN / set_config(app.current_tenant_id, local) / COMMIT on one pooled connection. */
