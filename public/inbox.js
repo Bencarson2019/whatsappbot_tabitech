@@ -7,6 +7,12 @@ const T = {
     forgotHelp: 'Entrez votre e-mail. Nous vous enverrons un code à 6 chiffres.', sendCode: 'Envoyer le code', backToLogin: 'Retour à la connexion', code: 'Code à 6 chiffres',
     codeSent: "Si cet e-mail a un accès, un code vient d'y être envoyé. Il est valable 15 minutes. Pensez à regarder dans les spams.",
     choosePassword: 'Bienvenue. Choisissez votre mot de passe pour ouvrir la messagerie.', newPassword: 'Nouveau mot de passe (10 caractères minimum)', savePassword: 'Enregistrer et ouvrir',
+    settings: 'Réglages', mine: 'Les miennes', assignTo: 'Confiée à', nobody: 'Personne', removed: 'Ancien membre',
+    info: (labels, notes) => `Étiquettes (${labels}) et notes (${notes})`, addNote: 'Ajouter la note', notePlaceholder: "Note interne, jamais envoyée au client", remove: 'Supprimer', noLabels: "Aucune étiquette. Un responsable peut en créer dans Réglages.",
+    allLabels: 'Toutes les étiquettes', labelsTitle: 'Étiquettes', labelsHelp: 'Pour classer les clients, par exemple « VIP » ou « À relancer ». Supprimer une étiquette la retire de tous les clients.', color: 'Couleur', add: 'Ajouter',
+    colors: { grey: 'Gris', green: 'Vert', blue: 'Bleu', amber: 'Orange', red: 'Rouge', violet: 'Violet' },
+    quickTitle: 'Réponses rapides', quickHelp: 'Dans une conversation, tapez / puis le raccourci pour insérer la réponse.', shortcut: 'Raccourci (sans espace)', message: 'Message',
+    attach: 'Joindre une photo ou un document', removeFile: 'Retirer', caption: 'Légende (facultatif)…', openFile: 'Ouvrir le fichier', fileExpired: "Fichier supprimé par WhatsApp : il n'a pas été ouvert dans les 7 jours.", fileUnavailable: "Le fichier n'a pas pu être ouvert. Il est peut-être trop lourd (plus de 16 Mo).",
     team: 'Équipe', all: 'Toutes', needsPerson: 'À traiter', unread: 'Non lues', search: 'Rechercher un nom ou un numéro', more: 'Afficher plus',
     pickOne: 'Choisissez une conversation.', none: 'Aucune conversation ici.', send: 'Envoyer', close: 'Fermer', offline: 'Connexion perdue. Nouvel essai en cours…',
     takeOver: 'Prendre la main', handBack: 'Rendre au bot', botOn: 'Le bot répond à ce client.', needsYou: 'Ce client attend une personne. Le bot est en pause.',
@@ -25,6 +31,7 @@ const T = {
     alert: (n) => `${n} client(s) à traiter`,
     errors: {
       bad_code: 'Code incorrect ou expiré. Après 5 essais, demandez un nouveau code.', bad_login: 'E-mail ou mot de passe incorrect.', bad_invite: 'Ce lien a expiré ou a déjà servi. Demandez-en un nouveau.', bad_password: 'Le mot de passe doit avoir au moins 10 caractères.',
+      assigned_elsewhere: 'Non envoyé : un collègue vient de prendre cette conversation. Appuyez encore sur Envoyer pour la reprendre.', file_type: 'Ce type de fichier ne peut pas être envoyé. Utilisez une photo, une vidéo MP4, un PDF ou un document Office.', file_too_large: 'Fichier trop lourd : 5 Mo maximum pour une photo, 16 Mo pour le reste.', name_taken: 'Ce nom existe déjà.', limit: 'Nombre maximum atteint.', not_found: 'Introuvable. Actualisez la page.',
       email_taken: 'Cet e-mail a déjà un accès.', forbidden: "Vous n'avez pas ce droit.", other: 'Une erreur est survenue. Réessayez.', rate: 'Trop de tentatives. Patientez quelques minutes.'
     }
   },
@@ -33,6 +40,12 @@ const T = {
     forgotHelp: 'Enter your email. We will send you a 6-digit code.', sendCode: 'Send the code', backToLogin: 'Back to sign in', code: '6-digit code',
     codeSent: 'If this email has a login, a code is on its way. It works for 15 minutes. Check your spam folder too.',
     choosePassword: 'Welcome. Choose your password to open the inbox.', newPassword: 'New password (at least 10 characters)', savePassword: 'Save and open',
+    settings: 'Settings', mine: 'Mine', assignTo: 'Assigned to', nobody: 'Nobody', removed: 'Former member',
+    info: (labels, notes) => `Labels (${labels}) and notes (${notes})`, addNote: 'Add note', notePlaceholder: 'Internal note, never sent to the customer', remove: 'Delete', noLabels: 'No labels yet. A manager can create them in Settings.',
+    allLabels: 'All labels', labelsTitle: 'Labels', labelsHelp: 'To sort customers, for example "VIP" or "Call back". Deleting a label removes it from every customer.', color: 'Colour', add: 'Add',
+    colors: { grey: 'Grey', green: 'Green', blue: 'Blue', amber: 'Orange', red: 'Red', violet: 'Violet' },
+    quickTitle: 'Quick replies', quickHelp: 'In a conversation, type / and the shortcut to insert the reply.', shortcut: 'Shortcut (no spaces)', message: 'Message',
+    attach: 'Attach a photo or document', removeFile: 'Remove', caption: 'Caption (optional)…', openFile: 'Open file', fileExpired: 'File deleted by WhatsApp: it was not opened within 7 days.', fileUnavailable: 'The file could not be opened. It may be too large (over 16 MB).',
     team: 'Team', all: 'All', needsPerson: 'Needs you', unread: 'Unread', search: 'Search a name or number', more: 'Show more',
     pickOne: 'Pick a conversation.', none: 'No conversations here.', send: 'Send', close: 'Close', offline: 'Connection lost. Trying again…',
     takeOver: 'Take over', handBack: 'Hand back to bot', botOn: 'The bot is answering this customer.', needsYou: 'This customer is waiting for a person. The bot is paused.',
@@ -51,6 +64,7 @@ const T = {
     alert: (n) => `${n} customer(s) need you`,
     errors: {
       bad_code: 'Wrong or expired code. After 5 tries, ask for a new code.', bad_login: 'Wrong email or password.', bad_invite: 'This link has expired or was already used. Ask for a new one.', bad_password: 'The password needs at least 10 characters.',
+      assigned_elsewhere: 'Not sent: a colleague has just taken this conversation. Press Send again to take it from them.', file_type: 'This type of file cannot be sent. Use a photo, an MP4 video, a PDF or an Office document.', file_too_large: 'File too large: 5 MB at most for a photo, 16 MB for anything else.', name_taken: 'This name already exists.', limit: 'You have reached the maximum number.', not_found: 'Not found. Reload the page.',
       email_taken: 'This email already has a login.', forbidden: 'You are not allowed to do that.', other: 'Something went wrong. Please try again.', rate: 'Too many attempts. Wait a few minutes.'
     }
   }
@@ -68,7 +82,9 @@ let lang = navigator.language.startsWith('en') ? 'en' : 'fr';
 let t = T[lang];
 
 let me = null;
+let setup = { team: [], labels: [], quick_replies: [] };
 let filter = 'all';
+let labelFilter = '';
 let search = '';
 let extraPages = [];   // conversations loaded with "Show more", refreshed only when the list is reloaded
 let firstPage = [];
@@ -87,10 +103,11 @@ class ApiError extends Error {
 }
 
 async function api(method, path, body) {
+  const raw = body instanceof Blob;
   const res = await fetch(`/api/inbox${path}`, {
     method,
-    headers: { ...(method === 'GET' ? {} : { 'X-WA-Inbox': '1' }), ...(body ? { 'Content-Type': 'application/json' } : {}) },
-    body: body ? JSON.stringify(body) : undefined
+    headers: { ...(method === 'GET' ? {} : { 'X-WA-Inbox': '1' }), ...(body && !raw ? { 'Content-Type': 'application/json' } : {}) },
+    body: body && !raw ? JSON.stringify(body) : body
   });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && data.error === 'signed_out') showLogin();
@@ -116,7 +133,12 @@ function applyLanguage() {
   $('search').setAttribute('aria-label', t.search);
   $('text').placeholder = t.write;
   $('text').setAttribute('aria-label', t.write);
-  if (me) { renderList(); renderThread(); }
+  $('note-form').elements.body.placeholder = t.notePlaceholder;
+  $('note-form').elements.body.setAttribute('aria-label', t.notePlaceholder);
+  $('attach').title = t.attach;
+  $('attach').setAttribute('aria-label', t.attach);
+  $('label-color').replaceChildren(...Object.entries(t.colors).map(([value, name]) => new Option(name, value)));
+  if (me) { mediaNodes.clear(); renderSetup(); renderList(); renderThread(); }
 }
 let langChosen = false; // picked by hand on the sign-in screen: then it wins over the one saved for this person
 function setLanguage(next) {
@@ -149,6 +171,10 @@ function showLogin() {
   older = [];
   $('list').replaceChildren();
   $('messages').replaceChildren();
+  $('notes').replaceChildren();
+  mediaNodes.clear();
+  setFile(null);
+  labelFilter = '';
   $('text').value = '';
   if ($('staff').open) $('staff').close();
   document.title = 'WA Desk AI';
@@ -171,6 +197,7 @@ async function start() {
   $('business').textContent = me.business_name;
   $('open-staff').hidden = me.role === 'agent';
   lastNeeds = null;
+  await loadSetup();
   renderThread();
   await poll();
 }
@@ -229,7 +256,7 @@ function messageText(type, text) {
   return Object.hasOwn(t.labels, label ?? '') ? [t.labels[label], rest].filter(Boolean).join(' : ') : text;
 }
 
-const listPath = (before) => `/conversations?filter=${filter}&q=${encodeURIComponent(search)}${before ? `&before=${encodeURIComponent(before)}` : ''}`;
+const listPath = (before) => `/conversations?filter=${filter}&q=${encodeURIComponent(search)}${labelFilter ? `&label=${labelFilter}` : ''}${before ? `&before=${encodeURIComponent(before)}` : ''}`;
 
 function renderList() {
   const seen = new Set();
@@ -247,7 +274,13 @@ function renderList() {
       el('span', 'preview', from + (messageText(c.last_type, c.preview) ?? ''))
     );
     if (c.needs_person) button.append(el('span', 'tag alert', t.tagNeeds));
-    else if (c.with_staff) button.append(el('span', 'tag', t.tagStaff));
+    else if (c.with_staff) button.append(el('span', 'tag', c.taken_over_by || t.tagStaff));
+    const labels = labelsOf(c);
+    if (labels.length) {
+      const chips = el('span', 'chips');
+      chips.append(...labels.map((l) => el('span', `chip ${l.color}`, l.name)));
+      button.append(chips);
+    }
     button.addEventListener('click', () => openThread(c.id));
     const li = el('li');
     li.append(button);
@@ -259,12 +292,13 @@ function renderList() {
 }
 
 async function loadList() {
-  const wanted = `${filter}|${search}`;
-  const data = await api('GET', listPath());
-  if (wanted !== `${filter}|${search}` || !me) return;
+  const wanted = listPath();
+  const data = await api('GET', wanted);
+  if (wanted !== listPath() || !me) return;
   firstPage = data.conversations;
   if (!extraPages.length) nextCursor = data.next;
   $('count-needs').textContent = data.counts.needs_person || '';
+  $('count-mine').textContent = data.counts.mine || '';
   $('count-unread').textContent = data.counts.unread || '';
   alertStaff(data.counts.needs_person);
   renderList();
@@ -288,10 +322,10 @@ $('search').addEventListener('input', () => {
 });
 $('more').addEventListener('click', async () => {
   $('more').disabled = true;
-  const wanted = `${filter}|${search}`;
+  const wanted = listPath();
   try {
     const data = await api('GET', listPath(nextCursor));
-    if (wanted === `${filter}|${search}`) {
+    if (wanted === listPath()) {
       extraPages.push(...data.conversations);
       nextCursor = data.next;
       renderList();
@@ -332,11 +366,17 @@ async function openThread(id) {
     older = [];
     sendingRef = null;
     $('text').value = '';
+    setFile(null);
     $('messages').replaceChildren();
+    mediaNodes.clear();
+    $('info').open = false;
+    $('note-form').reset();
+    renderQuick();
   }
   $('app').classList.add('reading');
   renderList();
   renderThread();
+  loadSetup().catch(() => {}); // colleagues may have added labels or quick replies
   try { await loadThread(true); } catch (err) { onPollError(err); }
 }
 $('back').addEventListener('click', () => {
@@ -370,7 +410,9 @@ async function loadThread(toEnd = false) {
 
 function renderMessage(m) {
   const node = el('div', `msg ${m.sender}`);
+  if (m.file === 'ready') node.append(mediaNode(m));
   node.append(el('p', '', m.transcription_failed ? t.voiceFailed : messageText(m.type, m.text)));
+  if (m.file === 'expired' && m.type !== 'audio') node.append(el('small', '', t.fileExpired));
   const who = m.sender === 'bot' ? t.bot : m.sender === 'staff' ? m.staff_name || t.you : m.type === 'audio' ? t.voice : null;
   const bad = m.delivery_status === 'failed' || m.delivery_status === 'unknown';
   node.append(el('small', bad ? 'error' : '', [who, time(m.created_at), m.sender === 'customer' ? null : t[m.delivery_status]].filter(Boolean).join(' · ')));
@@ -378,6 +420,98 @@ function renderMessage(m) {
   if (m.delivery_status === 'failed' && /\b131042\b/.test(m.delivery_error ?? '')) node.append(el('small', 'error', t.cardProblem));
   return node;
 }
+
+// Photos and players are kept and reused when the thread is drawn again, so they load once and keep playing.
+const mediaNodes = new Map();
+function mediaNode(m) {
+  if (mediaNodes.has(m.id)) return mediaNodes.get(m.id);
+  const src = `/api/inbox/messages/${m.id}/file`;
+  const kind = /^(image|audio|video)\//.exec(m.mime_type ?? '')?.[1];
+  const link = () => {
+    const a = el('a', '', t.openFile);
+    a.href = src;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    return a;
+  };
+  const box = el('div');
+  if (kind) {
+    const media = el(kind === 'image' ? 'img' : kind);
+    if (kind === 'image') { media.alt = t.labels.photo; media.loading = 'lazy'; } else { media.controls = true; media.preload = 'none'; }
+    media.addEventListener('error', () => box.replaceChildren(el('small', 'error', t.fileUnavailable)));
+    if (kind === 'image') media.addEventListener('load', () => { const all = $('messages'); if (all.scrollHeight - all.scrollTop - all.clientHeight < media.height + 80) all.scrollTop = all.scrollHeight; });
+    media.src = src;
+    if (kind === 'image') { const a = link(); a.replaceChildren(media); box.append(a); } else box.append(media);
+  } else box.append(link());
+  mediaNodes.set(m.id, box);
+  return box;
+}
+
+// ---------------------------------------------------------------- labels, notes, assignment
+const labelsOf = (c) => setup.labels.filter((l) => c.label_ids.includes(l.id));
+
+async function loadSetup() {
+  setup = await api('GET', '/setup');
+  renderSetup();
+}
+function renderSetup() {
+  if (!setup.labels.some((l) => l.id === labelFilter)) labelFilter = '';
+  $('label-filter').hidden = !setup.labels.length;
+  $('label-filter').setAttribute('aria-label', t.labelsTitle);
+  $('label-filter').replaceChildren(new Option(t.allLabels, ''), ...setup.labels.map((l) => new Option(l.name, l.id)));
+  $('label-filter').value = labelFilter;
+}
+$('label-filter').addEventListener('change', () => { labelFilter = $('label-filter').value; reloadList(); });
+
+/** Runs a change on the open conversation, then shows its new state. */
+async function change(fn) {
+  $('composer-error').textContent = '';
+  try { await fn(openId); await Promise.all([loadThread(), loadList()]); } catch (err) {
+    if (err.code && t.errors[err.code]) $('composer-error').textContent = errorText(err); else onPollError(err);
+  }
+}
+
+let infoKey = '';
+function renderInfo(c) {
+  $('assign-box').hidden = !c.with_staff;
+  const key = JSON.stringify([lang, c.id, c.assigned_to, c.label_ids, thread.notes, setup]);
+  if (key === infoKey) return; // leave an open list or a half-written note alone
+  infoKey = key;
+  const people = setup.team.map((p) => new Option(p.display_name, p.id));
+  if (c.assigned_to && !setup.team.some((p) => p.id === c.assigned_to)) people.push(new Option(c.taken_over_by ?? t.removed, c.assigned_to));
+  $('assign').replaceChildren(new Option(t.nobody, ''), ...people);
+  $('assign').value = c.assigned_to ?? '';
+  $('info-summary').textContent = t.info(labelsOf(c).length, thread.notes.length);
+  $('label-picker').replaceChildren(...setup.labels.map((l) => {
+    const on = c.label_ids.includes(l.id);
+    const button = el('button', `chip ${l.color}`, l.name);
+    button.type = 'button';
+    button.setAttribute('aria-pressed', String(on));
+    button.addEventListener('click', () => change((id) => api('POST', `/conversations/${id}/labels`, { label_id: l.id, on: !on })));
+    return button;
+  }));
+  if (!setup.labels.length) $('label-picker').append(el('span', 'hint', t.noLabels));
+  $('notes').replaceChildren(...thread.notes.map((n) => {
+    const li = el('li', '', n.body);
+    const meta = el('small', '', `\n${n.author ?? t.removed} · ${fmt(n.created_at, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`);
+    li.append(meta);
+    if (n.author_id === me.id || me.role !== 'agent') {
+      const button = el('button', 'link', t.remove);
+      button.type = 'button';
+      button.addEventListener('click', () => change(() => api('DELETE', `/notes/${n.id}`)));
+      li.append(button);
+    }
+    return li;
+  }));
+}
+$('assign').addEventListener('change', () => change((id) => api('POST', `/conversations/${id}/assign`, { user_id: $('assign').value || null })));
+$('note-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  change(async (id) => {
+    await api('POST', `/conversations/${id}/notes`, { body: event.target.elements.body.value });
+    event.target.reset();
+  });
+});
 
 let renderedKey = '';
 function renderThread(toEnd = false) {
@@ -387,6 +521,7 @@ function renderThread(toEnd = false) {
   const c = thread.conversation;
   $('who-name').textContent = c.profile_name || t.noName;
   $('who-phone').textContent = c.wa_id ? `+${c.wa_id}` : t.noPhone;
+  renderInfo(c);
   const waiting = c.with_staff && !c.taken_over_by;
   $('state').textContent = !c.with_staff ? t.botOn : waiting ? t.needsYou : t.withName(c.taken_over_by);
   $('state').classList.toggle('alert', waiting);
@@ -394,7 +529,9 @@ function renderThread(toEnd = false) {
   $('toggle').title = c.with_staff ? t.handBackNote : '';
   const blocked = !c.has_number || !c.can_reply;
   $('text').disabled = blocked;
-  $('composer').querySelector('button').disabled = blocked || busySending;
+  $('attach').disabled = blocked || busySending;
+  $('text').placeholder = attachedFile ? t.caption : t.write;
+  $('composer').querySelector('.primary').disabled = blocked || busySending;
   $('composer-note').textContent = !c.can_reply ? t.windowClosed : !c.has_number ? t.noNumber
     : [c.with_staff ? null : t.replyPauses, t.until(fmt(c.window_ends_at, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }))].filter(Boolean).join(' ');
 
@@ -446,30 +583,118 @@ $('toggle').addEventListener('click', async () => {
   $('toggle').disabled = false;
 });
 
+// ---------------------------------------------------------------- quick replies and files
+let quickIndex = 0;
+const quickMatches = () => {
+  const typed = /^\/(\S*)$/.exec($('text').value)?.[1]?.toLowerCase();
+  return typed == null ? [] : setup.quick_replies.filter((q) => q.shortcut.startsWith(typed)).slice(0, 8);
+};
+function pickQuick(q) {
+  $('text').value = q.body;
+  renderQuick();
+  $('text').focus();
+}
+function renderQuick() {
+  const matches = quickMatches();
+  quickIndex = Math.min(quickIndex, Math.max(matches.length - 1, 0));
+  $('quick').hidden = !matches.length;
+  $('quick').replaceChildren(...matches.map((q, i) => {
+    const button = el('button', '', `/${q.shortcut}  ${q.body}`);
+    button.type = 'button';
+    button.setAttribute('aria-selected', String(i === quickIndex));
+    button.addEventListener('click', () => pickQuick(q));
+    const li = el('li');
+    li.append(button);
+    return li;
+  }));
+}
+/** Arrow keys, Enter, Tab and Escape while the list of quick replies is open. Returns true when the key was used. */
+function quickKey(event) {
+  const matches = quickMatches();
+  if (event.isComposing || !matches.length) return false;
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') quickIndex = (quickIndex + (event.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length;
+  else if (event.key === 'Enter' || event.key === 'Tab') { event.preventDefault(); pickQuick(matches[quickIndex]); return true; }
+  else if (event.key === 'Escape') { $('quick').hidden = true; return true; }
+  else return false;
+  event.preventDefault();
+  renderQuick();
+  return true;
+}
+$('text').addEventListener('input', () => { quickIndex = 0; renderQuick(); });
+
+let attachedFile = null;
+function setFile(file) {
+  attachedFile = file;
+  $('file').value = '';
+  $('attached').hidden = !file;
+  $('attached-name').textContent = file?.name ?? '';
+  if (thread) renderThread();
+}
+/** Phone photos are often over WhatsApp's 5 MB: they are made smaller here, which also saves the sender's data. */
+async function shrinkPhoto(file) {
+  if (!file.type.startsWith('image/') || (file.size < 1024 * 1024 && /^image\/(jpeg|png)$/.test(file.type))) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 2048 / Math.max(bitmap.width, bitmap.height));
+    const canvas = el('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff'; // a see-through PNG would turn black as a JPEG
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => { canvas.toBlob(resolve, 'image/jpeg', 0.85); });
+    return blob ? new File([blob], `${file.name.replace(/\.[^.]*$/, '')}.jpg`, { type: 'image/jpeg' }) : file;
+  } catch { return file; } // the server says what is wrong with it
+}
+$('attach').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', async () => {
+  const id = openId;
+  const [file] = $('file').files;
+  $('composer-error').textContent = '';
+  if (!file) return;
+  const ready = await shrinkPhoto(file);
+  if (id !== openId) return;
+  if (ready.size > 16 * 1024 * 1024) { setFile(null); $('composer-error').textContent = t.errors.file_too_large; return; }
+  setFile(ready);
+  $('text').focus();
+});
+$('detach').addEventListener('click', () => setFile(null));
+
 let busySending = false;
 $('composer').addEventListener('submit', async (event) => {
   event.preventDefault();
   const text = $('text').value.trim();
   const id = openId;
-  if (!text || busySending) return;
-  if (sendingRef?.id !== id || sendingRef?.text !== text) sendingRef = { id, text, ref: crypto.randomUUID() };
+  const file = attachedFile;
+  if (!(text || file) || busySending) return;
+  if (sendingRef?.id !== id || sendingRef?.text !== text || sendingRef?.file !== file) sendingRef = { id, text, file, ref: crypto.randomUUID() };
+  const seen = thread.conversation.assigned_to;
   busySending = true;
+  $('composer-error').textContent = '';
   renderThread();
   try {
-    await api('POST', `/conversations/${id}/messages`, { text, client_ref: sendingRef.ref });
+    if (file) {
+      const about = JSON.stringify({ file_name: file.name, caption: text, client_ref: sendingRef.ref, seen_assignee: seen });
+      await api('POST', `/conversations/${id}/files`, new Blob([about, '\n', file], { type: 'application/octet-stream' }));
+    } else {
+      await api('POST', `/conversations/${id}/messages`, { text, client_ref: sendingRef.ref, seen_assignee: seen });
+    }
     sendingRef = null;
-    if (id === openId) $('text').value = '';
+    if (id === openId) { $('text').value = ''; setFile(null); }
     await loadThread(true);
     await loadList();
   } catch (err) {
     if (id === openId) await loadThread().catch(() => {});
-    onPollError(err);
+    if (id === openId && err.code && t.errors[err.code]) $('composer-error').textContent = errorText(err);
+    else if (!(err.status >= 400 && err.status < 500)) onPollError(err);
   }
   busySending = false;
   renderThread();
   if (id === openId && !$('text').disabled) $('text').focus();
 });
 $('text').addEventListener('keydown', (event) => {
+  if (!$('quick').hidden && quickKey(event)) return;
   // Enter sends on a computer; on a phone it makes a new line, as in WhatsApp.
   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && matchMedia('(pointer: fine)').matches) {
     event.preventDefault();
@@ -503,7 +728,7 @@ function showInvite(path) {
 }
 async function staffAction(fn) {
   $('staff-error').textContent = '';
-  try { await fn(); await loadStaff(); } catch (err) { $('staff-error').textContent = errorText(err); }
+  try { await fn(); await loadSetup(); await loadStaff(); renderManage(); renderThread(); renderList(); } catch (err) { $('staff-error').textContent = errorText(err); }
 }
 async function loadStaff() {
   const { staff } = await api('GET', '/staff');
@@ -524,6 +749,33 @@ async function loadStaff() {
     }
     return li;
   }));
+}
+/** Labels and quick replies in the settings window. */
+function renderManage() {
+  const row = (node, path) => {
+    const li = el('li');
+    const button = el('button', 'link', t.remove);
+    button.type = 'button';
+    button.addEventListener('click', () => staffAction(() => api('DELETE', path)));
+    li.append(node, button);
+    return li;
+  };
+  $('label-list').replaceChildren(...setup.labels.map((l) => {
+    const info = el('div');
+    info.append(el('span', `chip ${l.color}`, l.name));
+    return row(info, `/labels/${l.id}`);
+  }));
+  $('quick-list').replaceChildren(...setup.quick_replies.map((q) => {
+    const info = el('div', '', `/${q.shortcut}`);
+    info.append(el('small', '', q.body));
+    return row(info, `/quick-replies/${q.id}`);
+  }));
+}
+for (const [form, path] of [['label-form', '/labels'], ['quick-form', '/quick-replies']]) {
+  $(form).addEventListener('submit', (event) => {
+    event.preventDefault();
+    staffAction(async () => { await api('POST', path, Object.fromEntries(new FormData(event.target))); event.target.reset(); });
+  });
 }
 $('open-staff').addEventListener('click', () => {
   $('invite').hidden = true;

@@ -18,10 +18,11 @@ Multi-tenant WhatsApp Cloud API + Claude + PostgreSQL (RLS) service.
   11. `11_free_trial_end.sql` 14-day free trial (`trial_ends_at`), run it again after any re-run of `03` or `07`
   12. `12_staff_inbox.sql` staff inbox: `portal_users`, `portal_sessions`, `portal_password_resets` (FORCE RLS), who sent each message and its delivery status, role `wa_portal_owner`
   13. `14_billing_fixes.sql` current versions of `resolve_wa_tenant`, `consume_tenant_ai_quota`, `rollover_tenant_billing_periods`, `apply_billing_transition` and `enqueue_billing_notices`; run it again after any re-run of `03`, `07`, `08` or `11` (`13` is unused)
+  14. `15_team_tools.sql` inbox labels, notes, quick replies and stored files (FORCE RLS)
 - `ingress/` Express service (`server.js` routes, `pipeline.js` message processing, `billing-webhook.js` + `billing-prepaid.js` (Flutterwave/Tranzak), `billing-checkout.js` ("Pay now" links), `billing-notices.js` (WhatsApp reminders), `onboarding.js`, `portal.js`; `lib/media.js` WhatsApp media download, `lib/transcriber.js` speech-to-text)
 - `public/` static pages (external scripts only, for `script-src 'self'`)
 - `tests/smoke-test.sh` webhook smoke test; `tests/unit/` offline unit tests (`npm test`, mocked network and database)
-- `docs/inbox.md` staff inbox (`/inbox`): logins, roles, takeover, password reset by email code, API
+- `docs/inbox.md` staff inbox (`/inbox`): logins, roles, takeover, assignment, labels, notes, files, password reset by email code
 - `docs/security-rules.md`, `docs/breach-response.md`, `docs/ci-cd.md` security rules and what enforces them, what to do in a breach, automatic checks and deployment
 - `docs/voice-notes.md` voice-note transcription: flow, provider choice, cost
 - `docs/manual-payments.md` recording cash and bank payments

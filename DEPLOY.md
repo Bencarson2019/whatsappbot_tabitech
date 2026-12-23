@@ -272,8 +272,10 @@ $PSQL -f db/10_dead_letter_retry.sql
 $PSQL -f db/11_free_trial_end.sql
 # 12. Staff inbox: client logins, sessions, delivery status
 $PSQL -f db/12_staff_inbox.sql
-# 14. Billing fixes. Must come last: run it again if you ever re-run 03, 07, 08 or 11
+# 14. Billing fixes. Must come after 03, 07, 08 and 11: run it again if you ever re-run one of them
 $PSQL -f db/14_billing_fixes.sql
+# 15. Inbox team tools: labels, notes, quick replies, files
+$PSQL -f db/15_team_tools.sql
 ```
 
 Create the retry worker's login (`db/10` creates the `wa_dlq_worker` group role it belongs to):
@@ -605,8 +607,13 @@ sudo apt update && sudo apt install -y caddy
 api.example.com {
 	encode zstd gzip
 
-	# The app enforces its own limits (1 MB WhatsApp, 256 KB billing); this is an outer cap.
-	request_body {
+	# The app enforces its own limits (1 MB WhatsApp, 256 KB billing, 16 MB inbox files); this is an outer cap.
+	@files path /api/inbox/conversations/*/files
+	@notfiles not path /api/inbox/conversations/*/files
+	request_body @files {
+		max_size 17MB
+	}
+	request_body @notfiles {
 		max_size 2MB
 	}
 
@@ -794,7 +801,7 @@ Never point the smoke test at a real tenant's number: it creates a contact and m
 
 ## 15. Go-live checklist
 
-- [ ] All files `db/00` to `db/12`, then `db/14`, run; base schema and pg_cron job verified (`cron.job_run_details` shows a successful run)
+- [ ] All files `db/00` to `db/12`, then `db/14` and `db/15`, run; base schema and pg_cron job verified (`cron.job_run_details` shows a successful run)
 - [ ] `ssh root@` refused, password SSH refused, `ufw status` shows only 22/80/443
 - [ ] `psql` from outside the VPS to 5432/6432 times out
 - [ ] RLS query in step 5 shows `t / t` for all five tables; runtime and ingress roles have `rolbypassrls = f`

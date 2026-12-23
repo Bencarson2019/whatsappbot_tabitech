@@ -24,6 +24,9 @@ let B;
 let meta; // what the fake WhatsApp API does with the next send
 let onClaude; // runs while "Claude" is writing
 let sends = [];
+const uploads = [];
+let uploadAnswer = () => json({ id: 'MEDIA-OUT' });
+const customerFile = { data: Buffer.alloc(0), type: 'image/jpeg', lookups: 0 };
 let pipeline;
 const mails = [];
 const mailer = {
@@ -36,7 +39,17 @@ const fetchImpl = async (url, init) => {
     await onClaude?.();
     return json({ content: [{ type: 'text', text: 'Réponse du bot' }] });
   }
-  assert.match(String(url), /^https:\/\/graph\.facebook\.com\//);
+  const u = String(url);
+  if (u === 'https://lookaside.fbsbx.com/file') return new Response(customerFile.data, { headers: { 'content-type': customerFile.type } });
+  assert.match(u, /^https:\/\/graph\.facebook\.com\//);
+  if (/\/MEDIA-IN$/.test(new URL(u).pathname)) {
+    customerFile.lookups += 1;
+    return json({ url: 'https://lookaside.fbsbx.com/file', mime_type: customerFile.type, file_size: customerFile.data.length });
+  }
+  if (u.endsWith('/media')) {
+    uploads.push(init.body);
+    return uploadAnswer();
+  }
   sends.push({ url: String(url), body: JSON.parse(init.body) });
   return meta();
 };
@@ -85,7 +98,7 @@ before(async () => {
   await admin.query('TRUNCATE tenants CASCADE');
   pipeline = createPipeline({ runtimePool: pool, fetchImpl, config: { whatsappToken: 'tok', anthropicApiKey: 'ak', anthropicModel: 'm' } });
   const app = express();
-  registerInboxRoutes(app, pool, { sendWhatsAppText: pipeline.sendWhatsAppText, mailer });
+  registerInboxRoutes(app, pool, { ...pipeline, mailer, maxStoredBytes: 1000 });
   registerInboxAdminRoutes(app, pool, { limiter: (_req, _res, next) => next() });
   await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
   base = `http://127.0.0.1:${server.address().port}`;
@@ -271,6 +284,145 @@ test('staff roles: agents cannot manage logins, managers only agents, switching 
   assert.equal((await call(null, 'POST', '/api/inbox/login', { email: 'agent@a.cm', password: PASSWORD })).status, 401);
 });
 
+const JPEG = Buffer.concat([Buffer.from('ffd8ffe0', 'hex'), Buffer.alloc(200, 1)]);
+const joinAs = async (tenant, name, role = 'agent') => {
+  const created = await call(tenant.owner, 'POST', '/api/inbox/staff', { email: `${name}@team.cm`.toLowerCase(), display_name: name, role });
+  assert.equal(created.status, 201);
+  const session = await call(null, 'POST', '/api/inbox/set-password', { token: tokenOf(created.body.invite_path), password: PASSWORD });
+  return { id: created.body.user.id, cookie: session.cookie };
+};
+
+test('assignment: two people cannot answer the same customer without knowing; a leaver frees their chats', { skip }, async () => {
+  const wa = '237600000050';
+  await receive(A, wa, 'Bonjour');
+  const id = await contactId(A, wa);
+  const awa = await joinAs(A, 'Awa');
+  const paul = await joinAs(A, 'Paul');
+  const send = (who, text, seen) => call(who.cookie, 'POST', `/api/inbox/conversations/${id}/messages`, { text, client_ref: crypto.randomUUID(), seen_assignee: seen });
+  const list = async (who, filter) => (await call(who.cookie, 'GET', `/api/inbox/conversations?filter=${filter}`)).body;
+
+  // Both see a free conversation and answer at the same moment.
+  const n = sends.length;
+  const both = await Promise.all([send(awa, 'Ici Awa'), send(paul, 'Ici Paul')]);
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
+  assert.equal(both.find((r) => r.status === 409).body.error, 'assigned_elsewhere');
+  assert.equal(sends.length, n + 1);
+
+  await call(awa.cookie, 'POST', `/api/inbox/conversations/${id}/assign`, { user_id: paul.id });
+  assert.deepEqual((await list(paul, 'mine')).conversations.map((c) => [c.id, c.taken_over_by]), [[id, 'Paul']]);
+  assert.equal((await list(paul, 'needs_person')).counts.needs_person >= 1, true, 'Paul is alerted');
+  assert.equal((await list(awa, 'needs_person')).conversations.some((c) => c.id === id), false, 'Awa is not');
+  assert.equal((await send(awa, 'Je reprends', paul.id)).status, 200, 'allowed once she has seen it is with Paul');
+  assert.deepEqual((await list(awa, 'mine')).conversations.map((c) => c.id), [id]);
+
+  assert.equal((await call(awa.cookie, 'POST', `/api/inbox/conversations/${id}/assign`, { user_id: B.userId })).status, 404);
+  assert.equal((await call(A.owner, 'PATCH', `/api/inbox/staff/${awa.id}`, { is_active: false })).status, 200);
+  const freed = (await call(A.owner, 'GET', `/api/inbox/conversations/${id}`)).body.conversation;
+  assert.deepEqual([freed.assigned_to, freed.with_staff, freed.needs_person], [null, true, true]);
+  assert.equal((await call(A.owner, 'POST', `/api/inbox/conversations/${id}/assign`, { user_id: awa.id })).status, 404);
+});
+
+test('labels, notes and quick replies: roles, filter, and nothing crosses to another client', { skip }, async () => {
+  const wa = '237600000051';
+  await receive(A, wa, 'Bonjour');
+  await receive(B, '237600000052', 'Bonjour');
+  const id = await contactId(A, wa);
+  const other = await contactId(B, '237600000052');
+  const zoe = await joinAs(A, 'Zoe');
+  const post = (cookie, path, body) => call(cookie, 'POST', `/api/inbox${path}`, body);
+
+  assert.equal((await post(zoe.cookie, '/labels', { name: 'VIP', color: 'red' })).status, 403);
+  const label = (await post(A.owner, '/labels', { name: 'VIP', color: 'red' })).body.id;
+  assert.equal((await post(A.owner, '/labels', { name: 'vip', color: 'red' })).body.error, 'name_taken');
+  assert.equal((await post(A.owner, '/labels', { name: 'X', color: 'pink' })).status, 400);
+  const labelB = (await post(B.owner, '/labels', { name: 'VIP', color: 'blue' })).body.id;
+  assert.equal((await post(zoe.cookie, `/conversations/${id}/labels`, { label_id: label, on: true })).status, 200);
+  assert.equal((await post(zoe.cookie, `/conversations/${id}/labels`, { label_id: labelB, on: true })).status, 404);
+  assert.equal((await post(B.owner, `/conversations/${id}/labels`, { label_id: labelB, on: true })).status, 404);
+  const filtered = (await call(zoe.cookie, 'GET', `/api/inbox/conversations?label=${label}`)).body.conversations;
+  assert.deepEqual(filtered.map((c) => [c.id, c.label_ids]), [[id, [label]]]);
+
+  assert.equal((await post(A.owner, `/conversations/${id}/notes`, { body: 'Paie toujours en retard' })).status, 201);
+  assert.equal((await post(B.owner, `/conversations/${id}/notes`, { body: 'x' })).status, 404);
+  assert.equal((await post(zoe.cookie, `/conversations/${id}/notes`, { body: ' ' })).status, 400);
+  const [note] = (await call(zoe.cookie, 'GET', `/api/inbox/conversations/${id}`)).body.notes;
+  assert.deepEqual([note.body, note.author], ['Paie toujours en retard', 'Owner A']);
+  assert.equal((await call(zoe.cookie, 'DELETE', `/api/inbox/notes/${note.id}`)).status, 404, "an agent cannot delete someone else's note");
+  assert.equal((await call(B.owner, 'DELETE', `/api/inbox/notes/${note.id}`)).status, 404);
+  assert.equal((await call(A.owner, 'DELETE', `/api/inbox/notes/${note.id}`)).status, 200);
+
+  assert.equal((await post(A.owner, '/quick-replies', { shortcut: '/Prix', body: 'Voici nos prix' })).status, 201);
+  assert.equal((await post(A.owner, '/quick-replies', { shortcut: 'deux mots', body: 'x' })).status, 400);
+  const setup = (await call(zoe.cookie, 'GET', '/api/inbox/setup')).body;
+  assert.deepEqual(setup.quick_replies.map((r) => [r.shortcut, r.body]), [['prix', 'Voici nos prix']]);
+  assert.equal(setup.team.some((p) => p.display_name === 'Zoe'), true);
+  const setupB = (await call(B.owner, 'GET', '/api/inbox/setup')).body;
+  assert.deepEqual([setupB.labels.map((l) => l.id), setupB.quick_replies], [[labelB], []]);
+
+  assert.equal((await call(B.owner, 'DELETE', `/api/inbox/labels/${label}`)).status, 404);
+  assert.equal((await call(A.owner, 'DELETE', `/api/inbox/labels/${label}`)).status, 200);
+  assert.deepEqual((await call(A.owner, 'GET', `/api/inbox/conversations/${id}`)).body.conversation.label_ids, []);
+  assert.equal((await call(B.owner, 'GET', `/api/inbox/conversations/${other}`)).status, 200);
+});
+
+test('files: customer photo opened, saved once and private; staff photo and PDF sent; wrong files refused', { skip }, async () => {
+  const wa = '237600000053';
+  const open = (cookie, messageId, headers = {}) => fetch(`${base}/api/inbox/messages/${messageId}/file`, { headers: { cookie, ...headers } });
+  Object.assign(customerFile, { data: JPEG, type: 'image/jpeg', lookups: 0 });
+  await receive(A, wa, '[photo] reçu', { kind: 'other', messageType: 'image', metadata: { media_id: 'MEDIA-IN', mime_type: 'image/jpeg' } });
+  const id = await contactId(A, wa);
+  const thread = async () => (await call(A.owner, 'GET', `/api/inbox/conversations/${id}`)).body.messages;
+  const [photo] = await thread();
+  assert.deepEqual([photo.file, photo.mime_type], ['ready', 'image/jpeg']);
+  assert.equal((await open(B.owner, photo.id)).status, 404);
+  assert.equal((await fetch(`${base}/api/inbox/messages/${photo.id}/file`)).status, 401);
+  for (let i = 0; i < 2; i += 1) {
+    const res = await open(A.owner, photo.id);
+    assert.deepEqual([res.status, res.headers.get('content-type'), res.headers.get('cache-control')], [200, 'image/jpeg', 'no-store']);
+    assert.match(res.headers.get('content-security-policy'), /sandbox/);
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), JPEG);
+  }
+  assert.equal(customerFile.lookups, 1, 'the second view comes from our copy');
+  const part = await open(A.owner, photo.id, { range: 'bytes=0-3' });
+  assert.deepEqual([part.status, part.headers.get('content-range'), (await part.arrayBuffer()).byteLength], [206, `bytes 0-3/${JPEG.length}`, 4]);
+  await admin.query("UPDATE wa_messages SET created_at = NOW() - INTERVAL '8 days' WHERE id = $1", [photo.id]);
+  assert.equal((await thread())[0].file, 'ready', 'our copy outlives the one at Meta');
+
+  const send = (data, name, caption = '') => fetch(`${base}/api/inbox/conversations/${id}/files`, {
+    method: 'POST', headers: { cookie: A.owner, 'x-wa-inbox': '1' },
+    body: Buffer.concat([Buffer.from(`${JSON.stringify({ file_name: name, caption, client_ref: crypto.randomUUID() })}\n`), data])
+  });
+  assert.equal((await send(JPEG, 'été.jpg', 'Le modèle bleu')).status, 200);
+  assert.deepEqual(sends.at(-1).body.image, { id: 'MEDIA-OUT', caption: 'Le modèle bleu' });
+  assert.equal(uploads.at(-1).get('type'), 'image/jpeg');
+  assert.equal((await send(Buffer.from('%PDF-1.7 test'), '../facture.pdf')).status, 200);
+  assert.deepEqual(sends.at(-1).body.document, { id: 'MEDIA-OUT', filename: 'facture.pdf' });
+  const [, sentPhoto, sentPdf] = await thread();
+  assert.deepEqual([sentPhoto.text, sentPhoto.type, sentPhoto.delivery_status, sentPdf.text], ['[photo] Le modèle bleu', 'image', 'sent', '[document] facture.pdf']);
+  assert.match((await open(A.owner, sentPdf.id)).headers.get('content-disposition'), /^attachment; filename\*=UTF-8''facture\.pdf$/);
+
+  const n = sends.length;
+  assert.equal((await send(Buffer.from('<html><script>'), 'photo.jpg')).status, 415);
+  assert.equal((await send(Buffer.concat([JPEG, Buffer.alloc(5 * 1024 * 1024)]), 'grande.jpg')).status, 413);
+  assert.equal((await send(Buffer.alloc(17 * 1024 * 1024), 'x.pdf')).status, 413);
+  uploadAnswer = () => json({ error: {} }, 500);
+  assert.equal((await (await send(JPEG, 'a.jpg')).json()).delivery_status, 'failed', 'never sent, so not "unknown"');
+  uploadAnswer = () => json({ id: 'MEDIA-OUT' });
+  assert.equal(sends.length, n);
+
+  // 1000 bytes is this test's storage limit: files past it still go out, and are simply not kept.
+  assert.equal((await (await send(Buffer.concat([JPEG, Buffer.alloc(700)]), 'b.jpg')).json()).delivery_status, 'sent');
+  assert.equal((await thread()).at(-1).file, null);
+
+  // Nightly clean-up role: deleting a message deletes its file.
+  const c = await admin.connect();
+  await c.query('SET ROLE wa_maintenance');
+  await c.query('DELETE FROM wa_messages WHERE id = $1', [photo.id]);
+  await c.query('RESET ROLE');
+  c.release();
+  assert.equal((await admin.query('SELECT 1 FROM wa_message_media WHERE message_id = $1', [photo.id])).rowCount, 0);
+});
+
 test('forgot password: code by email, one use, five tries, other sessions end, unknown emails look the same', { skip }, async () => {
   const forgot = async (email) => {
     const r = await call(null, 'POST', '/api/inbox/forgot-password', { email });
@@ -315,6 +467,8 @@ test('forgot password: code by email, one use, five tries, other sessions end, u
 
 test('list: paging covers everything once, search by name and phone treats wildcards as text', { skip }, async () => {
   for (let i = 0; i < 35; i += 1) await receive(B, `2376500000${String(i).padStart(2, '0')}`, `m${i}`, { kind: 'other' });
+  const total = (await admin.query('SELECT count(*)::int AS n FROM wa_contacts WHERE tenant_id = $1', [B.id])).rows[0].n;
+  assert.ok(total > 35);
   const seen = [];
   let next = '';
   do {
@@ -322,8 +476,8 @@ test('list: paging covers everything once, search by name and phone treats wildc
     seen.push(...body.conversations.map((c) => c.id));
     next = body.next;
   } while (next);
-  assert.equal(seen.length, 36);
-  assert.equal(new Set(seen).size, 36);
+  assert.equal(seen.length, total);
+  assert.equal(new Set(seen).size, total);
   const find = async (q) => (await call(B.owner, 'GET', `/api/inbox/conversations?q=${encodeURIComponent(q)}`)).body.conversations.length;
   assert.equal(await find('+237 650 000 007'), 1);
   assert.equal(await find('%'), 0);

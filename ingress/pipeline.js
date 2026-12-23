@@ -94,7 +94,9 @@ export function parseWebhookPayload(payload) {
             kind: 'other',
             messageType: clip(msg.type, 32) || 'unsupported',
             textBody: describeOther(msg),
-            metadata: media?.id ? { media_id: String(media.id), mime_type: media.mime_type ?? null } : {}
+            metadata: media?.id
+              ? { media_id: String(media.id), mime_type: media.mime_type ?? null, ...(media.filename ? { file_name: clip(media.filename, 200) } : {}) }
+              : {}
           });
         }
       }
@@ -140,6 +142,7 @@ export function createPipeline({
     claudeTimeoutMs = 45_000,
     lookupRetryMs = 500,
     mediaTimeoutMs = 15_000,
+    uploadTimeoutMs = 60_000,
     maxAudioBytes = 2 * 1024 * 1024,
     maxTranscriptChars = 4000,
     mediaHosts = DEFAULT_MEDIA_HOSTS,
@@ -172,7 +175,7 @@ export function createPipeline({
   }
 
   /** `to` is a phone number, or { waId, userId }: Meta's user id is used only when there is no phone number. */
-  async function sendWhatsAppText(tenantId, phoneNumberId, to, body) {
+  async function sendWhatsAppMessage(tenantId, phoneNumberId, to, message) {
     const { waId, userId } = typeof to === 'object' ? to : { waId: to };
     const url = assertMetaUrl(`https://graph.facebook.com/${graphVersion}/${encodeURIComponent(phoneNumberId)}/messages`);
     const token = await getToken(tenantId);
@@ -182,13 +185,50 @@ export function createPipeline({
       redirect: 'error',
       body: JSON.stringify({
         messaging_product: 'whatsapp', recipient_type: 'individual', ...(waId ? { to: waId } : { recipient: userId }),
-        type: 'text', text: { preview_url: false, body }
+        ...message
       }),
       signal: AbortSignal.timeout(fetchTimeoutMs)
     });
     // Meta's code matters: 131042, for example, means the client's own Meta account has a payment problem.
     if (!waRes.ok) throw await describeFailure('WhatsApp API', waRes);
     return (await waRes.json())?.messages?.[0]?.id ?? null;
+  }
+
+  const sendWhatsAppText = (tenantId, phoneNumberId, to, body) =>
+    sendWhatsAppMessage(tenantId, phoneNumberId, to, { type: 'text', text: { preview_url: false, body } });
+
+  /**
+   * Uploads a file to Meta, then sends it. kind: 'image' | 'video' | 'document'. An error raised before the message
+   * itself was sent carries `notSent: true`, so the caller knows the customer cannot have received it.
+   */
+  async function sendWhatsAppFile(tenantId, phoneNumberId, to, { kind, buffer, mimeType, fileName, caption }) {
+    let id;
+    try {
+      const url = assertMetaUrl(`https://graph.facebook.com/${graphVersion}/${encodeURIComponent(phoneNumberId)}/media`);
+      const form = new FormData();
+      form.set('messaging_product', 'whatsapp');
+      form.set('type', mimeType);
+      form.set('file', new Blob([buffer], { type: mimeType }), fileName);
+      const res = await fetchImpl(url, {
+        method: 'POST', headers: { Authorization: `Bearer ${await getToken(tenantId)}` }, redirect: 'error', body: form,
+        signal: AbortSignal.timeout(uploadTimeoutMs)
+      });
+      if (!res.ok) throw await describeFailure('WhatsApp media upload', res);
+      id = (await res.json())?.id;
+      if (!id) throw new Error('WhatsApp media upload returned no id');
+    } catch (err) {
+      throw Object.assign(err instanceof Error ? err : new Error(String(err)), { notSent: true });
+    }
+    return sendWhatsAppMessage(tenantId, phoneNumberId, to, {
+      type: kind, [kind]: { id, ...(caption ? { caption } : {}), ...(kind === 'document' ? { filename: fileName } : {}) }
+    });
+  }
+
+  /** Downloads a file a customer sent. The media id comes from a stored message, so it belongs to this tenant. */
+  async function fetchWhatsAppFile(tenantId, mediaId, { maxBytes, allowedTypes }) {
+    return downloadWhatsAppMedia({
+      mediaId, token: await getToken(tenantId), graphVersion, maxBytes, timeoutMs: uploadTimeoutMs, allowedHosts: mediaHosts, allowedTypes, fetchImpl
+    });
   }
 
   async function saveAssistantReply(tenantId, contactId, wamid, text, handoff, extraMetadata = {}) {
@@ -506,6 +546,8 @@ export function createPipeline({
     saveAssistantReply,
     recordDeadLetter,
     // Used by the staff inbox (ingress/inbox.js).
-    sendWhatsAppText
+    sendWhatsAppText,
+    sendWhatsAppFile,
+    fetchWhatsAppFile
   };
 }

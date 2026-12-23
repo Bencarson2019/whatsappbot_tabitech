@@ -50,7 +50,7 @@
     <header class="top">
       <strong id="business"></strong>
       <nav>
-        <button id="open-staff" class="link" type="button" data-t="team" hidden></button>
+        <button id="open-staff" class="link" type="button" data-t="settings" hidden></button>
         <button id="lang" class="link" type="button"></button>
         <button id="sign-out" class="link" type="button" data-t="signOut"></button>
       </nav>
@@ -62,8 +62,10 @@
       <div id="filters" class="filters" role="group">
         <button type="button" data-filter="all" aria-pressed="true"><span data-t="all"></span></button>
         <button type="button" data-filter="needs_person" aria-pressed="false"><span data-t="needsPerson"></span> <b id="count-needs"></b></button>
+        <button type="button" data-filter="mine" aria-pressed="false"><span data-t="mine"></span> <b id="count-mine"></b></button>
         <button type="button" data-filter="unread" aria-pressed="false"><span data-t="unread"></span> <b id="count-unread"></b></button>
       </div>
+      <select id="label-filter" hidden></select>
       <ul id="list" class="list"></ul>
       <button id="more" class="link" type="button" data-t="more" hidden></button>
     </section>
@@ -76,19 +78,35 @@
           <div class="who"><strong id="who-name"></strong><span id="who-phone"></span></div>
           <button id="toggle" type="button"></button>
         </header>
-        <p id="state" class="state" role="status"></p>
+        <div class="state-row">
+          <p id="state" class="state" role="status"></p>
+          <label id="assign-box" class="assign"><span data-t="assignTo"></span><select id="assign"></select></label>
+        </div>
+        <details id="info" class="info">
+          <summary id="info-summary"></summary>
+          <div id="label-picker" class="chips" role="group"></div>
+          <ul id="notes" class="notes"></ul>
+          <form id="note-form"><textarea name="body" rows="2" maxlength="2000" required></textarea><button type="submit" data-t="addNote"></button></form>
+        </details>
         <div id="messages" class="messages" tabindex="0"></div>
+        <ul id="quick" class="quick" hidden></ul>
+        <div id="attached" class="attached" hidden><span id="attached-name"></span><button id="detach" class="link" type="button" data-t="removeFile"></button></div>
         <form id="composer" class="composer">
+          <button id="attach" type="button">+</button>
+          <input id="file" type="file" accept="image/*,video/mp4,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx" hidden/>
           <textarea id="text" rows="2" maxlength="4096"></textarea>
           <button class="primary" type="submit" data-t="send"></button>
         </form>
+        <p id="composer-error" class="error note" role="alert"></p>
         <p id="composer-note" class="hint note"></p>
       </div>
     </section>
   </div>
 
   <dialog id="staff" class="staff">
-    <header><h2 data-t="team"></h2><button id="close-staff" class="link" type="button" data-t="close"></button></header>
+    <header><h2 data-t="settings"></h2><button id="close-staff" class="link" type="button" data-t="close"></button></header>
+    <p id="staff-error" class="error" role="alert"></p>
+    <details name="settings" open><summary data-t="team"></summary>
     <ul id="staff-list"></ul>
     <form id="staff-form">
       <h3 data-t="addPerson"></h3>
@@ -102,7 +120,25 @@
       <input id="invite-link" readonly/>
       <button id="copy-invite" type="button" data-t="copy"></button>
     </div>
-    <p id="staff-error" class="error" role="alert"></p>
+    </details>
+    <details name="settings"><summary data-t="labelsTitle"></summary>
+      <p class="hint" data-t="labelsHelp"></p>
+      <ul id="label-list"></ul>
+      <form id="label-form">
+        <label><span data-t="name"></span><input name="name" maxlength="40" required/></label>
+        <label><span data-t="color"></span><select name="color" id="label-color"></select></label>
+        <button class="primary" type="submit" data-t="add"></button>
+      </form>
+    </details>
+    <details name="settings"><summary data-t="quickTitle"></summary>
+      <p class="hint" data-t="quickHelp"></p>
+      <ul id="quick-list"></ul>
+      <form id="quick-form">
+        <label><span data-t="shortcut"></span><input name="shortcut" maxlength="31" pattern="/?[^\s\/]+" required/></label>
+        <label><span data-t="message"></span><textarea name="body" rows="3" maxlength="4096" required></textarea></label>
+        <button class="primary" type="submit" data-t="add"></button>
+      </form>
+    </details>
   </dialog>
   <script src="/inbox.js" defer></script>
 </body>

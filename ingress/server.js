@@ -79,7 +79,7 @@ const tokenResolver = tokenKeyRing
   ? createTokenResolver({ runtimePool, keyRing: tokenKeyRing, fallbackToken: WHATSAPP_TOKEN || null })
   : null;
 console.log(`per-tenant WhatsApp tokens: ${tokenKeyRing ? `on (active key ${tokenKeyRing.activeKeyId})` : 'off (WHATSAPP_TOKEN for every tenant)'}`);
-const { processEvent, processStatus, sendWhatsAppText } = createPipeline({
+const { processEvent, processStatus, sendWhatsAppText, sendWhatsAppFile, fetchWhatsAppFile } = createPipeline({
   runtimePool,
   ingressPool,
   transcriber,
@@ -203,7 +203,9 @@ if (BILLING_DATABASE_URL) {
 }
 const mailer = createMailerFromEnv(process.env);
 console.log(`password reset emails: ${mailer ? 'on' : 'off (needs SMTP_HOST, SMTP_USER, SMTP_PASSWORD and MAIL_FROM)'}`);
-registerInboxRoutes(app, runtimePool, { sendWhatsAppText, mailer });
+registerInboxRoutes(app, runtimePool, {
+  sendWhatsAppText, sendWhatsAppFile, fetchWhatsAppFile, mailer, maxStoredBytes: Number(process.env.INBOX_FILES_MAX_MB || 1024) * 1024 * 1024
+});
 if (ADMIN_API_TOKEN) {
   registerInboxAdminRoutes(app, runtimePool, { limiter: adminLimiter });
   if (ADMIN_DATABASE_URL) {
