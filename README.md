@@ -24,7 +24,7 @@ Multi-tenant WhatsApp Cloud API + Claude + PostgreSQL (RLS) service.
 - `docs/security-rules.md`, `docs/breach-response.md`, `docs/ci-cd.md` security rules and what enforces them, what to do in a breach, automatic checks and deployment
 - `docs/voice-notes.md` voice-note transcription: flow, provider choice, cost
 - `docs/free-trial.md` 14-day free trial: what happens when it ends, how to extend it
-- `docs/per-tenant-whatsapp-tokens.md` clients on their own Meta Business / WABA: encrypted per-tenant tokens, admin API, key rotation, Embedded Signup plan
+- `docs/per-tenant-whatsapp-tokens.md` each client on its own Meta Business / WABA (the client pays Meta directly): encrypted per-tenant tokens, admin API, key rotation, Embedded Signup plan
 - `ingress/retry-worker.js` + `ingress/lib/dlq-retry.js` separate process that retries failed messages from `wa_dead_letters`; see `docs/retry-worker.md` (systemd unit, `DLQ_*` settings, role)
 
 ## Database roles

@@ -265,7 +265,7 @@ $PSQL -f db/06_audio_transcription.sql
 $PSQL -f db/07_prepaid_mobile_money_billing.sql
 # 8. Renewal reminders, past-due notices and Pay now links
 $PSQL -f db/08_billing_notices.sql
-# 9. Per-tenant WhatsApp tokens (only needed for clients on their own Meta Business; harmless otherwise)
+# 9. Per-tenant WhatsApp tokens (needed: every client is on its own Meta Business account)
 $PSQL -f db/09_tenant_whatsapp_tokens.sql
 # 10. Retry schedule and roles for the retry worker
 $PSQL -f db/10_dead_letter_retry.sql
@@ -436,9 +436,9 @@ META_APP_SECRET=<META_APP_SECRET>
 WHATSAPP_TOKEN=<WHATSAPP_TOKEN>
 WHATSAPP_VERIFY_TOKEN=<WHATSAPP_VERIFY_TOKEN>
 GRAPH_API_VERSION=v26.0
-# Optional: encrypts per-tenant tokens for clients on their own WABA (docs/per-tenant-whatsapp-tokens.md).
+# Encrypts each client's WhatsApp token. Needed for clients: each one is on its own WABA (docs/per-tenant-whatsapp-tokens.md).
 # Generate with: echo "k1:$(openssl rand -base64 32)"  — keep a copy outside the server.
-# WA_TOKEN_KEYS=k1:<BASE64_32_BYTES>
+WA_TOKEN_KEYS=k1:<BASE64_32_BYTES>
 
 # Anthropic
 ANTHROPIC_API_KEY=<ANTHROPIC_API_KEY>
@@ -637,6 +637,10 @@ are open. CSP and the other security headers come from the app, so don't add a s
 
 ## 10. Meta (WhatsApp) setup
 
+This step sets up **your own** app and WABA, which carry the platform billing number and test numbers. Each client's
+number goes in the **client's own** WABA: the client pays Meta directly with its own card, and you do that setup for a
+one-time fee. See [docs/per-tenant-whatsapp-tokens.md](docs/per-tenant-whatsapp-tokens.md).
+
 1. **App.** In Meta for Developers, use a Business-type app with the **WhatsApp** product added, linked to your
    WhatsApp Business Account (WABA).
 2. **App secret.** App settings → Basic → App secret → `META_APP_SECRET`. The app verifies
@@ -795,6 +799,8 @@ Never point the smoke test at a real tenant's number: it creates a contact and m
 - [ ] `https://api.example.com/health` OK with a valid certificate
 - [ ] `systemctl is-active whatsappbot whatsappbot-retry` prints `active` twice
 - [ ] Meta webhook verified, `messages` field subscribed, app subscribed to the WABA, app in Live mode
+- [ ] `WA_TOKEN_KEYS` set, with a copy kept outside the server
+- [ ] For each client: own token stored, and an active payment method on the client's WABA
 - [ ] Stripe/Paystack test events return 200 and appear in `billing_events` with status `applied`
 - [ ] `billing_paused_notice` and `billing_renewal_reminder` templates approved in French and English
 - [ ] Inbox: first owner login created from `/portal`, a reset code received by email, a takeover tested with a real phone
