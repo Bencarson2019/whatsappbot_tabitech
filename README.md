@@ -23,6 +23,7 @@ Multi-tenant WhatsApp Cloud API + Claude + PostgreSQL (RLS) service.
   16. `17_connect_whatsapp.sql` `connect_current_tenant_whatsapp()`: a client's owner links their own number
 - `ingress/` Express service (`server.js` routes, `pipeline.js` message processing, `billing-webhook.js` + `billing-prepaid.js` (Flutterwave/Tranzak), `billing-checkout.js` ("Pay now" links), `billing-notices.js` (WhatsApp reminders), `onboarding.js`, `portal.js`; `lib/media.js` WhatsApp media download, `lib/transcriber.js` speech-to-text)
 - `public/` static pages (external scripts only, for `script-src 'self'`)
+- `public/index.html`, `public/demo.html` public home page and demo, French and English; the use cases and their sample conversations are in `public/use-cases.js` (played in the page: nothing is sent to WhatsApp or Claude)
 - `tests/smoke-test.sh` webhook smoke test; `tests/unit/` offline unit tests (`npm test`, mocked network and database)
 - `docs/inbox.md` staff inbox (`/inbox`): logins, roles, takeover, assignment, labels, notes, files, password reset by email code
 - `docs/campaigns.md` WhatsApp campaigns (`/campaigns`): consent, contact import, templates, sending rules
