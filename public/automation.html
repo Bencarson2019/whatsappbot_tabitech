@@ -4,15 +4,21 @@
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
   <meta name="robots" content="noindex"/>
-  <link rel="icon" href="data:,"/>
+  <link rel="icon" href="/tabitech-icon.png"/>
   <link rel="stylesheet" href="/inbox.css"/>
   <title>WA Desk AI</title>
 </head>
 <body>
   <div id="page" hidden>
     <header class="top">
+      <img class="logo" src="/tabitech-logo.png" width="60" height="45" alt="Tabitech"/>
       <strong id="business"></strong>
-      <nav><a class="link" href="/campaigns" data-t="campaigns"></a><a class="link" href="/inbox" data-t="inbox"></a><button id="lang" class="link" type="button"></button></nav>
+      <nav class="pages">
+        <a class="link" href="/inbox" data-t="inbox"></a>
+        <a class="link" href="/campaigns" data-t="campaigns"></a>
+        <a class="link" href="/automation" aria-current="page" data-t="automation"></a>
+      </nav>
+      <div class="account"><button id="lang" class="link" type="button"></button></div>
     </header>
     <main class="wide">
       <div id="tabs" class="filters" role="group">

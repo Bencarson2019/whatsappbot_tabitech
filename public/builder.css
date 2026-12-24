@@ -1,7 +1,6 @@
 /* Chatbot builder (builder.html). Colours come from inbox.css. */
 .builder { height: 100vh; height: 100dvh; display: grid; grid-template: auto auto auto minmax(0, 1fr) / minmax(0, 1fr) 21rem; }
 .builder .top, .tools, .messages-row { grid-column: 1 / -1; }
-.builder .top nav { align-items: center; }
 .tools { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: .5rem .8rem; background: var(--panel); border-bottom: 1px solid var(--line); }
 .palette { display: flex; flex-wrap: wrap; gap: .5rem; }
 .palette button { cursor: grab; touch-action: none; user-select: none; display: flex; gap: .45rem; align-items: center; }
@@ -15,14 +14,15 @@
 .lines path { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 4; }
 .lines circle { fill: var(--accent); }
 
-.block { position: absolute; width: 230px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 2px 8px rgb(0 0 0 / .08); }
+.block { position: absolute; width: 230px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 2px 8px rgb(22 32 58 / .1); }
 .block.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 .block.wrong { border-color: var(--error); }
 .block.target { outline: 2px dashed var(--accent); }
 .block-head { display: flex; gap: .5rem; align-items: center; padding: .5rem .6rem; font-weight: 600; font-size: .9rem; cursor: grab; touch-action: none; user-select: none; }
 .block-text { margin: 0 .6rem .5rem; font-size: .85rem; color: var(--quiet); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-.icon { flex: none; width: 1.5rem; height: 1.5rem; border-radius: 50%; display: inline-grid; place-items: center; font-size: .85rem; font-weight: 700; color: #fff; background: #0b6e4f; }
-.icon.question { background: #1f6fd6; }
+.icon { flex: none; width: 1.5rem; height: 1.5rem; border-radius: 50%; display: inline-grid; place-items: center; font-size: .85rem; font-weight: 700; color: #fff; background: #1858a8; }
+.icon.start { background: #1a7f4e; }
+.icon.question { background: #7a3fc0; }
 .icon.condition { background: #b86a00; }
 .port-row { display: flex; align-items: center; gap: .4rem; padding: .3rem 0 .3rem .6rem; border-top: 1px solid var(--line); font-size: .82rem; }
 .port-row .port-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -43,12 +43,12 @@
 .inserts button { padding: .15rem .5rem; font-size: .8rem; }
 
 .phone { border: 1px solid var(--line); border-radius: 18px; overflow: hidden; display: flex; flex-direction: column; height: min(32rem, 70vh); }
-.phone-top { display: flex; justify-content: space-between; align-items: center; padding: .5rem .8rem; background: #0b5c43; color: #fff; }
+.phone-top { display: flex; justify-content: space-between; align-items: center; padding: .5rem .8rem; background: #0b5c43; color: #fff; } /* WhatsApp green: this is the customer's phone */
 .phone-top .link { color: #fff; }
 .chat { flex: 1; overflow-y: auto; padding: .7rem; background: var(--bg); display: flex; flex-direction: column; gap: .4rem; }
 .chat p { margin: 0; }
 .bubble { max-width: 85%; padding: .45rem .7rem; border-radius: 10px; background: var(--panel); white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; align-self: flex-start; }
-.bubble.me { align-self: flex-end; background: var(--accent-soft); }
+.bubble.me { align-self: flex-end; background: #d5f2e0; color: #14231d; }
 .chat .tap { align-self: flex-start; width: 85%; color: var(--accent); font-size: .9rem; padding: .35rem; }
 .chat .note { align-self: center; text-align: center; font-size: .8rem; color: var(--quiet); }
 #say { display: flex; gap: .4rem; padding: .5rem; border-top: 1px solid var(--line); }
@@ -58,4 +58,5 @@
   .side { border-left: 0; border-top: 1px solid var(--line); overflow: visible; }
   .palette button { padding: .4rem .55rem; font-size: .9rem; }
   .spacer { display: none; }
+  .builder .pages .link { flex: none; }
 }
