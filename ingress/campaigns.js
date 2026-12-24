@@ -1,4 +1,7 @@
 import express from 'express';
+import qrcode from 'qrcode-generator';
+import { saveImage } from './lib/images.js';
+import { inspectUpload, serveFile } from './lib/inbox-files.js';
 import { assertMetaUrl } from './lib/wa-tokens.js';
 import { UUID_RE, createRateLimiter } from './lib/security.js';
 import { setConsent } from './lib/consent.js';
@@ -7,6 +10,7 @@ import { cleanVariables, describeTemplate, newTemplate, renderTemplate, template
 
 const PAGE = 50;
 const SENDABLE = 'APPROVED';
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // WhatsApp's limit
 const clean = (v, max) => {
   const text = typeof v === 'string' ? v.trim() : '';
   return text && text.length <= max ? text : null;
@@ -27,6 +31,8 @@ const COUNTS = `count(*)::int AS total,
   count(*) FILTER (WHERE r.status IN ('sent', 'delivered', 'read'))::int AS sent,
   count(*) FILTER (WHERE r.status IN ('delivered', 'read'))::int AS delivered,
   count(*) FILTER (WHERE r.status = 'read')::int AS read,
+  count(*) FILTER (WHERE r.replied_at IS NOT NULL)::int AS replied,
+  count(*) FILTER (WHERE r.refused_at IS NOT NULL)::int AS refused,
   count(*) FILTER (WHERE r.status = 'failed')::int AS failed,
   count(*) FILTER (WHERE r.status = 'unknown')::int AS unknown,
   count(*) FILTER (WHERE r.status = 'skipped')::int AS skipped`;
@@ -54,19 +60,20 @@ export async function readAccount(client, tenantId, plans) {
  * Contacts, consent, templates and campaigns, for owners and managers (public/campaigns.html). Called by
  * registerInboxRoutes with its own helpers, so sign-in, roles and the tenant context are the same as in the inbox.
  * Campaigns need a client with its own WhatsApp Business Account, because Meta charges the account that sends.
+ * mediaFor (lib/images.js) turns a stored picture into Meta's id. appId: our Meta app, needed to submit templates with a picture.
  */
 export function registerCampaignRoutes(router, { staff, managers, idParam, handle, inTenant, audit }, {
-  getToken, sendWhatsAppMessage, graphVersion = 'v26.0', fetchImpl = fetch, plans, hours, priceXaf = null, timeoutMs = 20_000
+  getToken, sendWhatsAppMessage, mediaFor, appId = null, graphVersion = 'v26.0', fetchImpl = fetch, plans, hours, priceXaf = null, timeoutMs = 20_000
 }) {
   const json = express.json({ limit: '32kb' });
   const metaLimiter = createRateLimiter({ windowMs: 60_000, max: 20, name: 'campaign-meta', keyFn: (req) => req.staff.tenant_id });
   const testLimiter = createRateLimiter({ windowMs: 60 * 60_000, max: 10, name: 'campaign-test', keyFn: (req) => req.staff.tenant_id });
 
-  async function graph(tenantId, path, { method = 'GET', body } = {}) {
+  async function graph(tenantId, path, { method = 'GET', body, file } = {}) {
     const res = await fetchImpl(assertMetaUrl(`https://graph.facebook.com/${graphVersion}/${path}`), {
       method, redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
-      headers: { Authorization: `Bearer ${await getToken(tenantId)}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-      body: body ? JSON.stringify(body) : undefined
+      headers: { Authorization: `Bearer ${await getToken(tenantId)}`, ...(file ? { file_offset: '0' } : body ? { 'Content-Type': 'application/json' } : {}) },
+      body: file ?? (body ? JSON.stringify(body) : undefined)
     });
     const data = await res.json().catch(() => null);
     if (!res.ok) throw new MetaError(res.status, data?.error);
@@ -170,8 +177,52 @@ export function registerCampaignRoutes(router, { staff, managers, idParam, handl
     return res.json({ ...result, invalid: list.invalid, duplicates: list.duplicates });
   }));
 
+  // ---------------------------------------------------------------- pictures
+  router.post('/images', ...ready, metaLimiter, express.raw({ type: () => true, limit: MAX_IMAGE_BYTES }), handle(async (req, res) => {
+    const data = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const { kind, mimeType } = inspectUpload(data, '');
+    if (kind !== 'image') return res.status(400).json({ error: 'picture_type' });
+    const id = await inTenant(req, (client) => saveImage(client, req.staff.tenant_id, { data, mimeType }));
+    return id ? res.status(201).json({ id }) : res.status(409).json({ error: 'too_many_pictures' });
+  }));
+  const readImage = (req, id) => inTenant(req, async (client) => (await client.query(
+    'SELECT mime_type, data FROM wa_images WHERE tenant_id = $1::uuid AND id = $2::uuid', [req.staff.tenant_id, id]
+  )).rows[0]);
+  router.get('/images/:id', ...managers, idParam, handle(async (req, res) => {
+    const image = await readImage(req, req.params.id);
+    if (!image) return res.status(404).json({ error: 'not_found' });
+    return serveFile(req, res, { data: image.data, mimeType: image.mime_type, fileName: 'photo' });
+  }));
+
+  /** Gives Meta the sample picture it checks a new template with, and returns Meta's handle for it. */
+  async function sampleHandle(tenantId, image) {
+    const session = await graph(tenantId,
+      `${encodeURIComponent(appId)}/uploads?file_name=photo&file_length=${image.data.length}&file_type=${encodeURIComponent(image.mime_type)}`, { method: 'POST' });
+    if (!/^upload:[^/#\s]+$/.test(String(session?.id))) throw new MetaError(502, { message: 'Meta did not accept the picture' });
+    const handle = (await graph(tenantId, session.id, { method: 'POST', file: image.data }))?.h;
+    if (!handle) throw new MetaError(502, { message: 'Meta did not accept the picture' });
+    return handle;
+  }
+
+  // ---------------------------------------------------------------- link and QR code
+  // Opens a chat with the client's number, with a first message already written.
+  router.get('/qr', ...managers, handle(async (req, res) => {
+    const text = typeof req.query.text === 'string' ? req.query.text.trim().slice(0, 200) : '';
+    const { rows } = await inTenant(req, (client) => client.query('SELECT * FROM current_tenant_phone_numbers()'));
+    const number = req.query.phone_number_id ? rows.find((n) => n.phone_number_id === req.query.phone_number_id) : rows[0];
+    const digits = String(number?.display_phone_number ?? '').replace(/\D/g, '');
+    if (digits.length < 8) return res.status(404).json({ error: 'no_number' });
+    const link = `https://wa.me/${digits}${text ? `?text=${encodeURIComponent(text)}` : ''}`;
+    const code = qrcode(0, 'M'); // smallest size that fits; still readable with 15% of it damaged
+    code.addData(link);
+    code.make();
+    const size = code.getModuleCount();
+    const rowsOut = Array.from({ length: size }, (_, y) => Array.from({ length: size }, (__, x) => (code.isDark(y, x) ? '1' : '0')).join(''));
+    return res.json({ link, phone: `+${digits}`, rows: rowsOut });
+  }));
+
   // ---------------------------------------------------------------- templates
-  const shown = (t) => ({ id: t.id, name: t.name, language: t.language, category: t.category, status: t.status, rejected_reason: t.rejected_reason, ...describeTemplate(t.components) });
+  const shown = (t) => ({ id: t.id, name: t.name, language: t.language, category: t.category, status: t.status, rejected_reason: t.rejected_reason, image_id: t.image_id, ...describeTemplate(t.components) });
 
   async function syncTemplates(req) {
     const found = [];
@@ -194,7 +245,10 @@ export function registerCampaignRoutes(router, { staff, managers, idParam, handl
          ON CONFLICT (tenant_id, name, language) DO UPDATE SET meta_id = EXCLUDED.meta_id, category = EXCLUDED.category, status = EXCLUDED.status,
            components = EXCLUDED.components, rejected_reason = EXCLUDED.rejected_reason, synced_at = NOW()`, [req.staff.tenant_id, JSON.stringify(rows)]
       );
-      await client.query('DELETE FROM wa_templates WHERE tenant_id = $1::uuid AND NOT (meta_id = ANY ($2::text[]))', [req.staff.tenant_id, rows.map((t) => t.meta_id)]);
+      await client.query(
+        // Just submitted with a picture: Meta may not list it yet, and only this row knows the picture.
+        `DELETE FROM wa_templates WHERE tenant_id = $1::uuid AND NOT (meta_id = ANY ($2::text[]))
+           AND NOT (image_id IS NOT NULL AND synced_at > NOW() - INTERVAL '10 minutes')`, [req.staff.tenant_id, rows.map((t) => t.meta_id)]);
     });
   }
 
@@ -204,9 +258,22 @@ export function registerCampaignRoutes(router, { staff, managers, idParam, handl
     res.json({ templates: rows.map(shown) });
   }));
   router.post('/templates', ...ready, metaLimiter, json, withMeta(async (req, res) => {
-    const template = newTemplate(req.body ?? {});
-    if (!template) return res.status(400).json({ error: 'bad_template' });
+    const input = req.body ?? {};
+    const imageId = input.image_id || null;
+    if (!newTemplate(input) || (imageId && !UUID_RE.test(String(imageId)))) return res.status(400).json({ error: 'bad_template' });
+    if (imageId && !appId) return res.status(409).json({ error: 'pictures_off' });
+    const image = imageId ? await readImage(req, imageId) : null;
+    if (imageId && !image) return res.status(404).json({ error: 'not_found' });
+    const template = newTemplate({ ...input, imageHandle: image ? await sampleHandle(req.staff.tenant_id, image) : null });
     const created = await graph(req.staff.tenant_id, `${encodeURIComponent(req.account.wabaId)}/message_templates`, { method: 'POST', body: template });
+    if (image && created?.id) {
+      await inTenant(req, (client) => client.query(
+        `INSERT INTO wa_templates (tenant_id, meta_id, name, language, category, status, components, image_id) VALUES ($1::uuid, $2, $3, $4, $5, $6, $7::jsonb, $8::uuid)
+         ON CONFLICT (tenant_id, name, language) DO UPDATE SET meta_id = EXCLUDED.meta_id, category = EXCLUDED.category, status = EXCLUDED.status,
+           components = EXCLUDED.components, image_id = EXCLUDED.image_id, synced_at = NOW()`,
+        [req.staff.tenant_id, String(created.id), template.name, template.language, template.category, created.status ?? 'PENDING', JSON.stringify(template.components), imageId]
+      ));
+    }
     audit('template_created', req, { name: template.name, language: template.language });
     return res.status(201).json({ name: template.name, status: created?.status ?? 'PENDING' });
   }));
@@ -245,16 +312,19 @@ export function registerCampaignRoutes(router, { staff, managers, idParam, handl
     const b = req.body ?? {};
     const include = uuids(b.label_ids ?? []);
     const exclude = uuids(b.exclude_label_ids ?? []);
-    if (!include || !exclude || !UUID_RE.test(String(b.template_id))) return { status: 400, error: 'bad_request' };
+    if (!include || !exclude || !UUID_RE.test(String(b.template_id)) || (b.image_id && !UUID_RE.test(String(b.image_id)))) return { status: 400, error: 'bad_request' };
     const template = (await client.query('SELECT * FROM wa_templates WHERE tenant_id = $1::uuid AND id = $2::uuid', [req.staff.tenant_id, b.template_id])).rows[0];
     if (!template) return { status: 404, error: 'not_found' };
     const about = describeTemplate(template.components);
     if (template.status !== SENDABLE || !about.supported) return { status: 409, error: 'template_not_ready' };
     const variables = cleanVariables(about.params, b.variables);
     if (!variables) return { status: 400, error: 'missing_values' };
+    const imageId = about.image ? b.image_id || template.image_id : null;
+    if (about.image && !imageId) return { status: 400, error: 'missing_picture' };
+    if (imageId && !(await client.query('SELECT 1 FROM wa_images WHERE tenant_id = $1::uuid AND id = $2::uuid', [req.staff.tenant_id, imageId])).rows[0]) return { status: 404, error: 'not_found' };
     const number = req.account.numbers.find((n) => n.phone_number_id === b.phone_number_id) ?? (b.phone_number_id ? null : req.account.numbers[0]);
     if (!number) return { status: 400, error: 'bad_request' };
-    return { template, variables, include, exclude, phoneNumberId: number.phone_number_id };
+    return { template, variables, include, exclude, imageId, buttons: about.buttons, phoneNumberId: number.phone_number_id };
   }
 
   router.post('/campaigns/preview', ...ready, json, handle(async (req, res) => {
@@ -265,7 +335,7 @@ export function registerCampaignRoutes(router, { staff, managers, idParam, handl
         `SELECT c.profile_name, c.custom_fields, count(*) OVER ()::int AS n FROM wa_contacts c WHERE ${AUDIENCE} ORDER BY c.id LIMIT 1`,
         [req.staff.tenant_id, c.include, c.exclude]
       );
-      return { people: rows[0]?.n ?? 0, text: renderTemplate(c.template.components, valuesFor(c.variables, rows[0] ?? {})) };
+      return { people: rows[0]?.n ?? 0, text: renderTemplate(c.template.components, valuesFor(c.variables, rows[0] ?? {})), image_id: c.imageId, buttons: c.buttons };
     });
     return result.error ? res.status(result.status).json({ error: result.error }) : res.json(result);
   }));
@@ -278,7 +348,8 @@ export function registerCampaignRoutes(router, { staff, managers, idParam, handl
     if (c.error) return res.status(c.status).json({ error: c.error });
     const { name, language, components } = c.template;
     try {
-      await sendWhatsAppMessage(req.staff.tenant_id, c.phoneNumberId, { waId: to }, templateMessage({ name, language, components, values: valuesFor(c.variables, {}) }));
+      const mediaId = c.imageId ? await mediaFor(req.staff.tenant_id, c.imageId, c.phoneNumberId) : null;
+      await sendWhatsAppMessage(req.staff.tenant_id, c.phoneNumberId, { waId: to }, templateMessage({ name, language, components, values: valuesFor(c.variables, {}), mediaId }));
     } catch (err) {
       return res.status(502).json({ error: 'meta', detail: String(err.message).slice(0, 400) });
     }
@@ -309,12 +380,12 @@ export function registerCampaignRoutes(router, { staff, managers, idParam, handl
     if (checked.error) return res.status(checked.status).json({ error: checked.error });
     const limit = await dailyLimit(req, checked.phoneNumberId);
     const result = await inTenant(req, async (client) => {
-      const { template, variables, include, exclude, phoneNumberId } = checked;
+      const { template, variables, include, exclude, imageId, phoneNumberId } = checked;
       const { rowCount } = await client.query(
-        `INSERT INTO wa_campaigns (id, tenant_id, name, phone_number_id, template_name, template_language, components, variables, audience, status, scheduled_at, daily_limit, created_by)
-         VALUES ($4::uuid, $1::uuid, $5, $6, $7, $8, $9::jsonb, $10::jsonb, jsonb_build_object('label_ids', $2::uuid[], 'exclude_label_ids', $3::uuid[]), 'scheduled', $11, $12, $13::uuid)
+        `INSERT INTO wa_campaigns (id, tenant_id, name, phone_number_id, template_name, template_language, components, variables, audience, status, scheduled_at, daily_limit, created_by, image_id)
+         VALUES ($4::uuid, $1::uuid, $5, $6, $7, $8, $9::jsonb, $10::jsonb, jsonb_build_object('label_ids', $2::uuid[], 'exclude_label_ids', $3::uuid[]), 'scheduled', $11, $12, $13::uuid, $14::uuid)
          ON CONFLICT (id) DO NOTHING`,
-        [req.staff.tenant_id, include, exclude, id, name, phoneNumberId, template.name, template.language, JSON.stringify(template.components), JSON.stringify(variables), at, limit, req.staff.user_id]
+        [req.staff.tenant_id, include, exclude, id, name, phoneNumberId, template.name, template.language, JSON.stringify(template.components), JSON.stringify(variables), at, limit, req.staff.user_id, imageId]
       );
       if (!rowCount) return { duplicate: true };
       const people = (await client.query(

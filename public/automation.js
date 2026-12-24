@@ -182,7 +182,7 @@ $('set-form').addEventListener('submit', (event) => {
 });
 
 // ---------------------------------------------------------------- follow-ups
-const usable = () => (templates ?? []).filter((x) => x.status === 'APPROVED' && x.supported);
+const usable = () => (templates ?? []).filter((x) => x.status === 'APPROVED' && x.supported && (!x.image || x.image_id));
 const readMessages = () => [...$('messages-list').children].map((box) => ({
   amount: box.querySelector('.amount').value, unit: box.querySelector('.unit').value, template_id: box.querySelector('.content').value,
   text: box.querySelector('textarea').value, variables: readVariables(box)

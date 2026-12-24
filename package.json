@@ -19,6 +19,7 @@
     "fflate": "^0.8.4",
     "nodemailer": "^11.1.0",
     "pg": "^8.13.1",
+    "qrcode-generator": "^2.0.4",
     "unpdf": "^3.1.0"
   }
 }

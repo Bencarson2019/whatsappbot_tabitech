@@ -212,12 +212,8 @@ export function createPipeline({
   const sendWhatsAppText = (tenantId, phoneNumberId, to, body) =>
     sendWhatsAppMessage(tenantId, phoneNumberId, to, { type: 'text', text: { preview_url: false, body } });
 
-  /**
-   * Uploads a file to Meta, then sends it. kind: 'image' | 'video' | 'document'. An error raised before the message
-   * itself was sent carries `notSent: true`, so the caller knows the customer cannot have received it.
-   */
-  async function sendWhatsAppFile(tenantId, phoneNumberId, to, { kind, buffer, mimeType, fileName, caption }) {
-    let id;
+  /** Uploads a file to Meta and returns its id. Errors carry `notSent: true`: no customer can have received anything. */
+  async function uploadWhatsAppFile(tenantId, phoneNumberId, { buffer, mimeType, fileName }) {
     try {
       const url = assertMetaUrl(`https://graph.facebook.com/${graphVersion}/${encodeURIComponent(phoneNumberId)}/media`);
       const form = new FormData();
@@ -229,11 +225,17 @@ export function createPipeline({
         signal: AbortSignal.timeout(uploadTimeoutMs)
       });
       if (!res.ok) throw await describeFailure('WhatsApp media upload', res);
-      id = (await res.json())?.id;
+      const id = (await res.json())?.id;
       if (!id) throw new Error('WhatsApp media upload returned no id');
+      return id;
     } catch (err) {
       throw Object.assign(err instanceof Error ? err : new Error(String(err)), { notSent: true });
     }
+  }
+
+  /** Uploads a file, then sends it. kind: 'image' | 'video' | 'document'. */
+  async function sendWhatsAppFile(tenantId, phoneNumberId, to, { kind, buffer, mimeType, fileName, caption }) {
+    const id = await uploadWhatsAppFile(tenantId, phoneNumberId, { buffer, mimeType, fileName });
     return sendWhatsAppMessage(tenantId, phoneNumberId, to, {
       type: kind, [kind]: { id, ...(caption ? { caption } : {}), ...(kind === 'document' ? { filename: fileName } : {}) }
     });
@@ -398,6 +400,16 @@ export function createPipeline({
         if (row && evt.waId && evt.userId) await linkUserId(client, tenantId, evt, 'after');
         // STOP and START words are answered here, without the AI. START only undoes a STOP; otherwise it is a normal message.
         const intent = row?.is_new_message && evt.kind === 'text' ? consentIntent(evt.textBody) : null;
+        if (row?.is_new_message) {
+          // Counts for the last campaign this person got, once.
+          await client.query(
+            `UPDATE wa_campaign_recipients r SET ${intent === 'opted_out' ? 'refused_at' : 'replied_at'} = NOW()
+             WHERE r.tenant_id = $1::uuid AND r.contact_id = $2::uuid AND r.${intent === 'opted_out' ? 'refused_at' : 'replied_at'} IS NULL
+               AND r.campaign_id = (SELECT x.campaign_id FROM wa_campaign_recipients x WHERE x.tenant_id = $1::uuid AND x.contact_id = $2::uuid
+                 AND x.status IN ('sent', 'delivered', 'read', 'unknown') AND x.sent_at > NOW() - INTERVAL '7 days' ORDER BY x.sent_at DESC LIMIT 1)`,
+            [tenantId, row.contact_id]
+          );
+        }
         if (intent) {
           const changed = await setConsent(client, tenantId, row.contact_id, intent,
             { source: 'customer', detail: clip(evt.textBody, 50), onlyFrom: intent === 'opted_in' ? 'opted_out' : null });
@@ -627,6 +639,7 @@ export function createPipeline({
     sendWhatsAppMessage,
     sendWhatsAppText,
     sendWhatsAppFile,
+    uploadWhatsAppFile,
     fetchWhatsAppFile
   };
 }

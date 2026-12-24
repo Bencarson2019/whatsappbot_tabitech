@@ -1,5 +1,5 @@
 import { withTenant } from './lib/security.js';
-import { renderTemplate, templateMessage, valuesFor } from './lib/templates.js';
+import { describeTemplate, renderTemplate, templateMessage, valuesFor } from './lib/templates.js';
 
 // Refusals that go away by themselves. Meta did not send the message, so it can be tried again.
 const TRY_LATER = new Set([2, 4, 80007, 130429, 131016, 131056, 131057]);
@@ -12,7 +12,7 @@ const MAX_ATTEMPTS = 5;
  * A send whose result is unclear is marked 'unknown' and never repeated.
  */
 export function createCampaignSender({
-  pool, sendWhatsAppMessage, plans, fromHour = 8, toHour = 20, batchSize = 40, concurrency = 8, intervalMs = 5000
+  pool, sendWhatsAppMessage, mediaFor, plans, fromHour = 8, toHour = 20, batchSize = 40, concurrency = 8, intervalMs = 5000
 }) {
   let running = null;
   let stopped = false;
@@ -28,7 +28,7 @@ export function createCampaignSender({
   async function sendOne(r) {
     const job = await withTenant(pool, r.tenant_id, async (client) => {
       const row = (await client.query(
-        `SELECT k.status, k.phone_number_id, k.template_name, k.template_language, k.components, k.variables,
+        `SELECT k.status, k.phone_number_id, k.template_name, k.template_language, k.components, k.variables, k.image_id,
                 c.wa_id, c.wa_user_id, c.profile_name, c.custom_fields, c.marketing_status, x.attempts
          FROM wa_campaign_recipients x
          JOIN wa_campaigns k ON k.id = x.campaign_id AND k.tenant_id = x.tenant_id
@@ -50,11 +50,13 @@ export function createCampaignSender({
     if (!job) return 'skipped';
 
     const values = valuesFor(job.variables, job);
+    const { image } = describeTemplate(job.components);
     let wamid = null;
     let error = null;
     try {
+      const mediaId = image ? await mediaFor(r.tenant_id, job.image_id, job.phone_number_id) : null;
       wamid = await sendWhatsAppMessage(r.tenant_id, job.phone_number_id, { waId: job.wa_id, userId: job.wa_user_id },
-        templateMessage({ name: job.template_name, language: job.template_language, components: job.components, values }));
+        templateMessage({ name: job.template_name, language: job.template_language, components: job.components, values, mediaId }));
     } catch (err) {
       error = err;
     }
@@ -73,8 +75,8 @@ export function createCampaignSender({
           await setRecipient(client, r, `${BACK}, attempts = attempts - 1, error_code = $4, error = $5`, [code, text]);
           return 'paused';
         }
-        const refused = error.status >= 400 && error.status < 500;
-        if ((TRY_LATER.has(code) || error.status === 429) && job.attempts < MAX_ATTEMPTS) {
+        const refused = error.notSent || (error.status >= 400 && error.status < 500);
+        if ((TRY_LATER.has(code) || error.status === 429 || error.notSent) && job.attempts < MAX_ATTEMPTS) {
           if (SLOW_DOWN.has(code) || error.status === 429) {
             await client.query("UPDATE wa_campaigns SET throttled_until = NOW() + INTERVAL '1 minute' WHERE tenant_id = $1::uuid AND id = $2::uuid", [r.tenant_id, r.campaign_id]);
           }
@@ -91,7 +93,7 @@ export function createCampaignSender({
       const message = (await client.query(
         `INSERT INTO wa_messages (tenant_id, contact_id, wa_message_id, role, content, metadata, sender_type, message_type, delivery_status, delivery_error)
          VALUES ($1::uuid, $2::uuid, $3, 'assistant', $4, jsonb_build_object('campaign_id', $5::text), 'campaign', 'template', $6, $7) RETURNING id`,
-        [r.tenant_id, r.contact_id, wamid, renderTemplate(job.components, values), r.campaign_id, status, text]
+        [r.tenant_id, r.contact_id, wamid, (image ? '[photo] ' : '') + renderTemplate(job.components, values), r.campaign_id, status, text]
       )).rows[0];
       await setRecipient(client, r, 'status = $4, message_id = $5, error_code = NULL, error = $6', [status, message.id, text]);
       return status;

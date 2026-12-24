@@ -25,6 +25,7 @@
         <button type="button" data-tab="campaigns" aria-pressed="true" data-t="campaigns"></button>
         <button type="button" data-tab="contacts" aria-pressed="false" data-t="contacts"></button>
         <button type="button" data-tab="templates" aria-pressed="false" data-t="templates"></button>
+        <button type="button" data-tab="link" aria-pressed="false" data-t="linkTab"></button>
       </div>
       <p id="blocked" class="banner" hidden></p>
       <p id="error" class="error" role="alert"></p>
@@ -37,6 +38,10 @@
           <label><span data-t="campaignName"></span><input name="name" maxlength="80" required/></label>
           <label><span data-t="template"></span><select name="template_id" required></select></label>
           <p id="no-template" class="hint" data-t="noTemplate" hidden></p>
+          <div id="picture-box" hidden>
+            <img id="picture" class="picture" alt="" hidden/>
+            <label><span data-t="picture"></span><input name="picture" type="file" accept="image/jpeg,image/png"/></label>
+          </div>
           <div id="variables"></div>
           <label id="number-box"><span data-t="fromNumber"></span><select name="phone_number_id"></select></label>
           <fieldset id="audience">
@@ -51,7 +56,7 @@
           <button id="cancel-form" class="link" type="button" data-t="close"></button>
           <div id="preview" hidden>
             <p id="preview-people"></p>
-            <div class="msg campaign"><p id="preview-text"></p></div>
+            <div class="msg campaign"><img id="preview-picture" class="picture" alt="" hidden/><p id="preview-text"></p><div id="preview-buttons" class="wa-buttons"></div></div>
             <div class="row"><label><span data-t="testNumber"></span><input id="test-number" type="tel" autocomplete="tel"/></label><button id="test" type="button" data-t="sendTest"></button></div>
             <button id="launch" class="primary" type="button"></button>
           </div>
@@ -83,16 +88,38 @@
             <label><span data-t="templateName"></span><input name="name" maxlength="60" required/></label>
             <label><span data-t="language"></span><select name="language"><option value="fr" lang="fr">Français</option><option value="en" lang="en">English</option></select></label>
             <label><span data-t="category"></span><select name="category"></select></label>
+            <label><span data-t="pictureOptional"></span><input name="picture" type="file" accept="image/jpeg,image/png"/></label>
             <label><span data-t="body"></span><textarea name="body" rows="5" maxlength="1024" required></textarea></label>
             <button id="add-variable" type="button" data-t="addVariable"></button>
             <div id="examples"></div>
             <label><span data-t="footer"></span><input name="footer" maxlength="60"/></label>
+            <fieldset>
+              <legend data-t="linkButton"></legend>
+              <label><span data-t="linkText"></span><input name="link_text" maxlength="25"/></label>
+              <label><span data-t="linkUrl"></span><input name="link_url" type="url" maxlength="2000" placeholder="https://…"/></label>
+            </fieldset>
             <p class="hint" data-t="stopButton"></p>
             <button class="primary" type="submit" data-t="submitTemplate"></button>
           </form>
         </details>
         <button id="refresh" type="button" data-t="refresh"></button>
         <ul id="template-list" class="cards"></ul>
+      </section>
+
+      <section id="link" hidden>
+        <p class="hint" data-t="linkHelp"></p>
+        <form id="link-form" class="card">
+          <label id="link-number-box"><span data-t="number"></span><select name="phone_number_id"></select></label>
+          <label><span data-t="firstText"></span><input name="text" maxlength="200"/></label>
+          <p class="hint" data-t="firstTextHelp"></p>
+          <button class="primary" type="submit" data-t="makeCode"></button>
+        </form>
+        <div id="code" class="card" hidden>
+          <label><span data-t="yourLink"></span><input id="wa-link" readonly/></label>
+          <button id="copy-link" type="button" data-t="copy"></button>
+          <canvas id="poster" class="poster" role="img"></canvas>
+          <p><button id="save-poster" class="primary" type="button" data-t="savePoster"></button> <button id="save-code" type="button" data-t="saveCode"></button></p>
+        </div>
       </section>
     </main>
   </div>
