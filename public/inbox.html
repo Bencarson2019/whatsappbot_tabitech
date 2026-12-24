@@ -4,12 +4,13 @@
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
   <meta name="robots" content="noindex"/>
-  <link rel="icon" href="data:,"/>
+  <link rel="icon" href="/tabitech-icon.png"/>
   <link rel="stylesheet" href="/inbox.css"/>
   <title>WA Desk AI</title>
 </head>
 <body>
   <main id="auth" class="auth" hidden>
+    <img class="logo" src="/tabitech-logo.png" width="133" height="100" alt="Tabitech"/>
     <div class="lang-switch" role="group" aria-label="Langue / Language">
       <button type="button" data-lang="fr" lang="fr">Français</button>
       <button type="button" data-lang="en" lang="en">English</button>
@@ -48,15 +49,19 @@
 
   <div id="app" class="app" hidden>
     <header class="top">
+      <img class="logo" src="/tabitech-logo.png" width="60" height="45" alt="Tabitech"/>
       <strong id="business"></strong>
-      <nav>
-        <button id="available" class="link" type="button" aria-pressed="true" hidden></button>
-        <a id="open-automation" class="link" href="/automation" data-t="automation" hidden></a>
+      <nav class="pages">
+        <a class="link" href="/inbox" aria-current="page" data-t="inbox"></a>
         <a id="open-campaigns" class="link" href="/campaigns" data-t="campaigns" hidden></a>
+        <a id="open-automation" class="link" href="/automation" data-t="automation" hidden></a>
+      </nav>
+      <div class="account">
+        <button id="available" class="link" type="button" aria-pressed="true" hidden></button>
         <button id="open-staff" class="link" type="button" data-t="settings" hidden></button>
         <button id="lang" class="link" type="button"></button>
         <button id="sign-out" class="link" type="button" data-t="signOut"></button>
-      </nav>
+      </div>
     </header>
     <p id="offline" class="offline" role="status" data-t="offline" hidden></p>
 
