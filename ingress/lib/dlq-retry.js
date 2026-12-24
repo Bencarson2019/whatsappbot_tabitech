@@ -148,7 +148,7 @@ export function createRetryWorker({
       case 'save_reply': {
         const r = evt.reply;
         try {
-          await pipeline.saveAssistantReply(row.tenant_id, message.contact_id, r.wamid, r.text, r.handoff === true, r.metadata ?? {});
+          await pipeline.saveAssistantReply(row.tenant_id, message.contact_id, r.wamid, r.text, r.handoff === true, r.metadata ?? {}, evt.phoneNumberId);
           return resolved('reply_saved');
         } catch (err) {
           return retry('save_reply', err, evt, message.contact_id);

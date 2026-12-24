@@ -16,6 +16,16 @@
     <input id="owner-email" type="email" placeholder="Owner's email" autocomplete="off"/>
     <button id="invite" type="button">Create access link</button>
   </fieldset>
+  <fieldset>
+    <legend>WhatsApp numbers (uses the tenant UUID and token above; the plan sets how many)</legend>
+    <input id="number-id" inputmode="numeric" placeholder="phone_number_id" autocomplete="off"/>
+    <input id="number-display" maxlength="32" placeholder="+237..." autocomplete="off"/>
+    <input id="number-label" maxlength="40" placeholder="Name, e.g. Sales (optional)" autocomplete="off"/>
+    <button id="number-list" type="button">Show numbers</button>
+    <button id="number-add" type="button">Add number</button>
+    <button id="number-off" type="button">Switch off (phone_number_id)</button>
+    <button id="number-on" type="button">Switch on (phone_number_id)</button>
+  </fieldset>
   <p id="status" role="status"></p>
   <pre id="out"></pre>
   <script src="/portal.js" defer></script>

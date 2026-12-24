@@ -3,13 +3,17 @@
 // the server.
 const T = {
   fr: {
-    inbox: 'Messagerie', title: 'Votre numéro WhatsApp', connect: 'Connecter mon numéro WhatsApp', again: 'Se reconnecter à Meta',
+    inbox: 'Messagerie', title: 'Vos numéros WhatsApp', connect: 'Connecter mon numéro WhatsApp', again: 'Ajouter un numéro ou se reconnecter',
     connectTitle: 'Connecter votre numéro', againTitle: 'Reconnecter ou ajouter un numéro', loading: 'Chargement…', working: 'Connexion en cours. Ne fermez pas cette page…',
     before: 'Avant de commencer, préparez :', needFacebook: "Un compte Facebook qui gère votre entreprise. Si votre entreprise n'est pas encore sur Meta, vous pourrez la créer en chemin.",
     needNumber: "Le numéro de téléphone du bot, avec le téléphone à portée de main pour recevoir un code. Ce numéro ne doit pas être utilisé dans l'application WhatsApp ou WhatsApp Business.",
     needCard: 'Une carte bancaire pour les frais de messages de Meta, à ajouter à la fin.',
     windowHelp: "Une fenêtre de Meta s'ouvre. Nous ne voyons jamais votre mot de passe Facebook ni votre carte.",
     off: "La connexion en ligne n'est pas encore disponible. Contactez Tabitech : WhatsApp +237 675 611 846.",
+    used: (n, max) => `Votre formule comprend ${max} numéros, sans supplément. Vous en utilisez ${n}.`, full: 'Pour en ajouter un, passez à une formule supérieure ou contactez Tabitech.', reconnect: 'Se reconnecter à Meta',
+    sameAccount: "Vos numéros doivent être dans le même compte WhatsApp Business chez Meta. Meta en accepte 2 au début, puis 20 une fois votre entreprise vérifiée.",
+    addByTabitech: 'Pour ajouter un numéro, contactez Tabitech : WhatsApp +237 675 611 846.',
+    numberName: 'Nom du numéro (ex. : Ventes)', save: 'Enregistrer', main: 'Principal', makeMain: 'Choisir comme numéro principal', mainHelp: "Le numéro principal est proposé en premier pour vos campagnes. Le bot répond toujours depuis le numéro auquel le client a écrit.", changed: 'Enregistré.',
     cardTitle: 'Dernière étape : votre carte chez Meta', cardHelp: 'Ajoutez un moyen de paiement à votre compte WhatsApp. Sans carte, Meta peut arrêter les réponses du bot. Si la carte est déjà enregistrée, il n’y a rien à faire.',
     cardLink: 'Ouvrir WhatsApp Manager', testHelp: "Pour essayer, écrivez à votre numéro depuis un autre téléphone. Le bot répond et la conversation s'affiche dans la messagerie.",
     state: { ready: 'Connecté', unfinished: 'À terminer', lost: 'Accès perdu', unknown: 'État inconnu', managed: 'Installé par Tabitech' },
@@ -31,19 +35,23 @@ const T = {
       blocked: "La fenêtre de Meta n'a pas pu être chargée. Désactivez le bloqueur de publicités pour cette page, puis actualisez.",
       incomplete: "Meta n'a pas transmis le numéro. Recommencez et choisissez le même compte et le même numéro.",
       not_shared: "Ce numéro n'est pas dans le compte partagé avec nous. Recommencez et choisissez le bon compte.", taken: 'Ce numéro est déjà utilisé par un autre compte. Contactez Tabitech.',
-      switched_off: 'Ce numéro a été désactivé par Tabitech. Contactez Tabitech.', other_account: 'Vous avez déjà un numéro dans un autre compte WhatsApp. Contactez Tabitech pour en changer.',
+      switched_off: 'Ce numéro a été désactivé par Tabitech. Contactez Tabitech.', other_account: 'Vous avez déjà un numéro dans un autre compte WhatsApp. Contactez Tabitech pour en changer.', number_limit: 'Votre formule ne comprend pas plus de numéros. Contactez Tabitech pour changer de formule.',
       signup_off: "La connexion en ligne n'est pas encore disponible. Contactez Tabitech.", forbidden: 'Seul le propriétaire peut faire cela.', rate: 'Trop de demandes. Patientez quelques minutes.',
       meta: 'Meta a refusé la demande ou ne répond pas. Réessayez.', network: 'Connexion perdue. Actualisez la page pour voir où vous en êtes.', other: 'Une erreur est survenue. Réessayez.'
     }
   },
   en: {
-    inbox: 'Inbox', title: 'Your WhatsApp number', connect: 'Connect my WhatsApp number', again: 'Reconnect with Meta',
+    inbox: 'Inbox', title: 'Your WhatsApp numbers', connect: 'Connect my WhatsApp number', again: 'Add a number or reconnect',
     connectTitle: 'Connect your number', againTitle: 'Reconnect or add a number', loading: 'Loading…', working: 'Connecting. Do not close this page…',
     before: 'Before you start, have ready:', needFacebook: 'A Facebook account that manages your business. If your business is not on Meta yet, you can create it on the way.',
     needNumber: 'The phone number for the bot, with the phone nearby to receive a code. This number must not be in use in the WhatsApp or WhatsApp Business app.',
     needCard: "A bank card for Meta's message fees, to add at the end.",
     windowHelp: 'A window from Meta opens. We never see your Facebook password or your card.',
     off: 'Connecting online is not available yet. Contact Tabitech: WhatsApp +237 675 611 846.',
+    used: (n, max) => `Your plan includes ${max} numbers at no extra charge. You are using ${n}.`, full: 'To add one, move to a larger plan or contact Tabitech.', reconnect: 'Reconnect with Meta',
+    sameAccount: 'Your numbers must be in the same WhatsApp Business account at Meta. Meta accepts 2 at first, then 20 once your business is verified.',
+    addByTabitech: 'To add a number, contact Tabitech: WhatsApp +237 675 611 846.',
+    numberName: 'Name of the number (e.g. Sales)', save: 'Save', main: 'Main', makeMain: 'Make this the main number', mainHelp: 'The main number is offered first for your campaigns. The bot always answers from the number the customer wrote to.', changed: 'Saved.',
     cardTitle: 'Last step: your card at Meta', cardHelp: "Add a payment method to your WhatsApp account. Without a card, Meta can stop the bot's replies. If your card is already there, there is nothing to do.",
     cardLink: 'Open WhatsApp Manager', testHelp: 'To try it, write to your number from another phone. The bot answers and the conversation appears in the inbox.',
     state: { ready: 'Connected', unfinished: 'Not finished', lost: 'Access lost', unknown: 'Status unknown', managed: 'Set up by Tabitech' },
@@ -65,7 +73,7 @@ const T = {
       blocked: "Meta's window could not be loaded. Turn off your ad blocker for this page, then refresh.",
       incomplete: 'Meta did not send us the number. Start again and choose the same account and number.',
       not_shared: 'This number is not in the account shared with us. Start again and choose the right account.', taken: 'This number is already used by another account. Contact Tabitech.',
-      switched_off: 'This number was switched off by Tabitech. Contact Tabitech.', other_account: 'You already have a number in another WhatsApp account. Contact Tabitech to change it.',
+      switched_off: 'This number was switched off by Tabitech. Contact Tabitech.', other_account: 'You already have a number in another WhatsApp account. Contact Tabitech to change it.', number_limit: 'Your plan does not include more numbers. Contact Tabitech to change plan.',
       signup_off: 'Connecting online is not available yet. Contact Tabitech.', forbidden: 'Only the owner can do this.', rate: 'Too many requests. Wait a few minutes.',
       meta: 'Meta refused the request or is not answering. Try again.', network: 'Connection lost. Refresh the page to see where you are.', other: 'Something went wrong. Please try again.'
     }
@@ -120,12 +128,19 @@ function render() {
     const li = el('li', 'card');
     const problem = problems[n.phone_number_id];
     const head = el('div', 'row');
-    head.append(el('strong', '', n.display_phone_number), el('span', ['ready', 'managed'].includes(n.state) ? 'tag' : 'tag alert', t.state[n.state]));
+    head.append(el('strong', '', [n.label, n.display_phone_number].filter(Boolean).join(' · ')));
+    if (n.is_main && numbers.length > 1) head.append(el('span', 'tag', t.main));
+    head.append(el('span', ['ready', 'managed'].includes(n.state) ? 'tag' : 'tag alert', t.state[n.state]));
     li.append(head);
     if (problem ? t.problem[problem] : t.stateHelp[n.state]) li.append(el('p', '', problem ? t.problem[problem] : t.stateHelp[n.state]));
     if (n.state === 'unfinished') li.append(finishForm(n, problem));
+    if (numbers.length > 1) li.append(nameForm(n));
     return li;
   }));
+  const full = numbers.length >= data.max_numbers;
+  $('allowance').hidden = !numbers.length;
+  $('allowance').replaceChildren(el('p', '', t.used(numbers.length, data.max_numbers)), el('p', 'hint', full ? t.full : signup ? t.sameAccount : t.addByTabitech));
+  if (numbers.length > 1) $('allowance').append(el('p', 'hint', t.mainHelp));
   $('payment').hidden = !numbers.some((n) => n.state === 'ready');
   if (data.token_expires_at && numbers.length) {
     const date = new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : 'fr-FR', { dateStyle: 'long' }).format(new Date(data.token_expires_at));
@@ -133,9 +148,35 @@ function render() {
   }
   $('off').hidden = Boolean(signup) || numbers.length > 0;
   $('signup').hidden = !signup;
-  $('signup-title').textContent = numbers.length ? t.againTitle : t.connectTitle;
-  $('connect').textContent = working ? t.working : !sdkReady ? t.loading : numbers.length ? t.again : t.connect;
+  $('signup-title').textContent = full ? t.reconnect : numbers.length ? t.againTitle : t.connectTitle;
+  $('connect').textContent = working ? t.working : !sdkReady ? t.loading : full ? t.reconnect : numbers.length ? t.again : t.connect;
   $('connect').disabled = working || !sdkReady;
+}
+/** Name of a number, and which one is the main one. */
+function nameForm(n) {
+  const form = el('form', 'row');
+  const label = el('label');
+  const input = Object.assign(el('input'), { maxLength: 40, value: n.label ?? '', autocomplete: 'off' });
+  label.append(el('span', '', t.numberName), input);
+  form.append(label, el('button', '', t.save));
+  const save = async (node, main) => {
+    node.disabled = true;
+    show(null);
+    try {
+      await api('POST', '/whatsapp/number', { phone_number_id: n.phone_number_id, label: input.value, main });
+      data = await api('GET', '/whatsapp');
+      render();
+      $('done').textContent = t.changed;
+    } catch (err) { show(err); node.disabled = false; }
+  };
+  if (!n.is_main) {
+    const main = el('button', 'link', t.makeMain);
+    main.type = 'button';
+    main.addEventListener('click', () => save(main, true));
+    form.append(main);
+  }
+  form.addEventListener('submit', (event) => { event.preventDefault(); save(form.querySelector('button'), false); });
+  return form;
 }
 function finishForm(n, problem) {
   const form = el('form', 'row');

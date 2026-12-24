@@ -1,4 +1,5 @@
 import express from 'express';
+import { readNumbers } from './lib/numbers.js';
 import { salesSettings } from './lib/orders.js';
 
 const COLORS = ['grey', 'green', 'blue', 'amber', 'red', 'violet'];
@@ -18,12 +19,14 @@ const clean = (v, max) => {
 export function registerInboxTools(router, { staff, managers, idParam, handle, inTenant, audit }) {
   const json = express.json({ limit: '32kb' });
 
-  // Everything the page needs besides conversations: colleagues to assign to, labels and quick replies.
+  // Everything the page needs besides conversations: colleagues to assign to, labels, quick replies, and the client's
+  // numbers, switched-off ones included because older conversations still show them.
   router.get('/setup', ...staff, handle(async (req, res) => {
     const tenantId = [req.staff.tenant_id];
     res.json(await inTenant(req, async (client) => {
       const sales = await salesSettings(client, req.staff.tenant_id);
       return {
+      numbers: await readNumbers(client, { all: true }),
       team: (await client.query('SELECT id, display_name FROM portal_users WHERE tenant_id = $1::uuid AND is_active ORDER BY display_name', tenantId)).rows,
       labels: (await client.query('SELECT id, name, color FROM wa_labels WHERE tenant_id = $1::uuid ORDER BY lower(name)', tenantId)).rows,
       quick_replies: (await client.query('SELECT id, shortcut, body FROM wa_quick_replies WHERE tenant_id = $1::uuid ORDER BY shortcut', tenantId)).rows,

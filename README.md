@@ -27,6 +27,7 @@ Multi-tenant WhatsApp Cloud API + Claude + PostgreSQL (RLS) service.
   20. `21_forms.sql` forms inside WhatsApp and their answers (FORCE RLS)
   21. `22_sales.sql` catalogue orders and each client's payment settings (FORCE RLS), `claim_payment_checks()`
   22. `23_ad_source.sql` which ad a customer came from (FORCE RLS)
+  23. `24_several_numbers.sql` several numbers per client: how many a plan includes, names, the main one, and the number of each message
 - `ingress/` Express service (`server.js` routes, `pipeline.js` message processing, `billing-webhook.js` + `billing-prepaid.js` (Flutterwave/Tranzak), `billing-checkout.js` ("Pay now" links), `billing-notices.js` (WhatsApp reminders), `lib/prices.js` (monthly and yearly prices), `onboarding.js`, `portal.js`; `lib/media.js` WhatsApp media download, `lib/transcriber.js` speech-to-text)
 - `public/` static pages (external scripts only, for `script-src 'self'`)
 - `public/index.html`, `public/demo.html`, `public/help.html` public home page, demo, and frequent questions with prices and contact, French and English; the use cases and their sample conversations are in `public/use-cases.js` (played in the page: nothing is sent to WhatsApp or Claude)
@@ -35,6 +36,7 @@ Multi-tenant WhatsApp Cloud API + Claude + PostgreSQL (RLS) service.
 - `docs/campaigns.md` WhatsApp campaigns (`/campaigns`): consent, contact import, templates, sending rules
 - `docs/forms.md` forms customers fill in inside WhatsApp, and their answers
 - `docs/sales.md` WhatsApp catalogue, orders, payment links on the client's own account, and which ad a customer came from
+- `docs/several-numbers.md` several WhatsApp numbers per client: plan limits, which number a message leaves from, adding one
 - `docs/automation.md` automation (`/automation`): documents for the AI, drag-and-drop chatbot builder (`/builder`) with ready-made menus by business type, follow-ups, sharing chats, Pabbly Connect events
 - `docs/security-rules.md`, `docs/breach-response.md`, `docs/ci-cd.md` security rules and what enforces them, what to do in a breach, automatic checks and deployment
 - `docs/voice-notes.md` voice-note transcription: flow, provider choice, cost

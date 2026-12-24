@@ -1,4 +1,5 @@
 import express from 'express';
+import { readNumbers } from './lib/numbers.js';
 import { UUID_RE, createRateLimiter, requireBearer, withTenant } from './lib/security.js';
 
 /**
@@ -32,7 +33,7 @@ export function registerPortalRoutes(app, runtimePool, { limiter = createRateLim
           'SELECT id, wa_message_id, failed_stage, status, retry_count, max_retries, left(error_message, 200) AS error_message, last_error_at FROM wa_dead_letters WHERE tenant_id = $1::uuid ORDER BY last_error_at DESC LIMIT 25',
           [req.portalTenantId]
         )).rows;
-        return { tenant, paused_contacts: paused, dead_letters: dlq };
+        return { tenant, phone_numbers: await readNumbers(client, { all: true }), paused_contacts: paused, dead_letters: dlq };
       });
       if (!data) return res.status(404).json({ error: 'Tenant not found' });
       return res.json(data);

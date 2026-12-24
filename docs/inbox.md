@@ -18,7 +18,9 @@ Check the email address before you create the login: whoever controls that mailb
 | Manager | All of this client's | Agents only | Create and delete |
 | Agent | All of this client's | None | Use |
 
-The owner also connects the client's WhatsApp number (**Settings > WhatsApp number**, see `docs/connect-whatsapp.md`).
+The owner also connects the client's WhatsApp numbers (**Settings > WhatsApp numbers**, see `docs/connect-whatsapp.md`).
+With two or more, the list can show one number only, and each conversation says which number it goes through
+(`docs/several-numbers.md`).
 
 Switching a login off signs that person out at once.
 
@@ -47,7 +49,7 @@ WhatsApp allows free text for 24 hours after the customer's last message. After 
 
 Owners and managers can save conversations as an Excel file: all of them, optionally between two dates (**Settings > Export
 conversations**), or one (under **Labels and notes** in the conversation). One row per message: customer, phone, Cameroon time, who
-wrote, type, text and delivery, in the reader's language. Internal notes and files are left out, and messages older than 90 days are
+wrote, type, text and delivery, in the reader's language, and the client's number when it has several. Internal notes and files are left out, and messages older than 90 days are
 already deleted. Every export is written to the log (`conversations_exported`) with who asked and how many messages. At most 10 per
 person in 10 minutes.
 

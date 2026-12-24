@@ -108,6 +108,7 @@ summary::-webkit-details-marker { display: none; }
 .faq table { width: 100%; margin-bottom: 1rem; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .faq th, .faq td { padding: .6rem .4rem; text-align: right; vertical-align: bottom; border-top: 1px solid var(--line); }
 .faq th:first-child { text-align: left; padding-left: 0; }
+.faq th:nth-child(3), .faq td:nth-child(3) { text-align: center; }
 .faq thead th { border: 0; font-size: .875rem; font-weight: 400; color: var(--quiet); }
 
 @media (max-width: 900px) {
@@ -130,9 +131,14 @@ summary::-webkit-details-marker { display: none; }
   #menu-list { left: 12px; right: 12px; width: auto; }
 }
 @media (max-width: 520px) {
+  .faq th, .faq td { padding-inline: .2rem; font-size: .9375rem; }
+  .faq thead th { font-size: .8125rem; }
   .site-head nav { order: 1; flex: 1 1 100%; justify-content: space-between; margin-inline: -.5rem; }
   .cases { grid-template-columns: 1fr; }
   #menu-list { grid-template-columns: 1fr; }
+}
+@media (max-width: 350px) {
+  .faq th, .faq td, .faq thead th { font-size: .75rem; }
 }
 @media (prefers-color-scheme: dark) {
   .phone { border-color: #3a4742; }

@@ -10,12 +10,13 @@ const T = {
     text: 'Texte du message', question: 'Question', insert: 'Insérer :', customerName: 'nom du client', options: 'Boutons (facultatif, 20 lettres max. chacun)', option: 'Texte du bouton', addOption: 'Ajouter un bouton', optionsHelp: 'Jusqu’à 3, ils s’affichent en boutons ; de 4 à 10, en liste.',
     goTo: 'Mène à', after: 'Ensuite', yes: 'Oui', no: 'Non', ends: { ai: "l'IA répond", staff: 'une personne répond' }, endAfter: "attendre ; l'IA répond à la suite", label: 'Étiquette donnée au client', noLabel: 'Aucune',
     saveAs: 'Garder la réponse sous ce nom (ex. : Quartier)', saveAsHelp: 'La réponse s’affiche dans la fiche du client, et peut servir dans vos messages, conditions et campagnes.',
+    onNumber: 'Numéro WhatsApp', everyNumber: 'Tous vos numéros', numberOff: 'Numéro désactivé', onNumberHelp: 'Un chatbot fait pour un numéro passe avant ceux de tous les numéros.',
     test: 'Vérifier', tests: { field_is: 'une réponse contient un mot', field_known: 'une réponse est déjà connue', label: 'le client a une étiquette', hours: "c'est l'heure d'ouverture" }, field: 'Nom de la réponse', value: 'Mots, séparés par des virgules', from: 'De', to: 'À', days: ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'], hour: (h) => `${h} h`, cameroon: 'Heure du Cameroun.',
     rule: { field_is: (r) => `« ${r.field} » contient : ${r.value}`, field_known: (r) => `« ${r.field} » est déjà connu`, label: (_, l) => `Étiquette : ${l}`, hours: (r, d) => `${d}, de ${r.from} h à ${r.to} h` },
     catalogueText: 'Texte au-dessus du catalogue', catalogueDefault: 'Voici notre catalogue.', form: 'Formulaire', formText: 'Texte au-dessus du bouton (facultatif : sinon celui du formulaire)', afterForm: 'Une fois rempli', needForm: 'Créez d’abord un formulaire dans Automatisation, onglet Formulaires.', tryForm: 'Toucher ici pour le remplir (essai)', needLabel: "Créez d'abord une étiquette dans les réglages de la messagerie.", tryStart: 'Écrivez comme un client. Rien n’est envoyé.', tryPlaceholder: 'Votre message', tryAi: "Ici, l'IA répond avec vos documents.", tryStaff: 'Ici, une personne de votre équipe prend le relais.', trySaved: (f, v) => `Gardé : ${f} = ${v}`,
     errors: {
       bad_request: 'Donnez un nom au chatbot, et 30 mots au maximum.', limit: 'Nombre maximum de chatbots atteint. Supprimez-en un d’abord.', flow_steps: 'Ce bloc est incomplet : vérifiez le texte, les boutons (20 lettres max.) et le nom de la réponse.', flow_stop_word: 'STOP et les mots semblables servent à refuser les offres. Choisissez un autre mot.',
-      flow_no_start: 'Dans le bloc Départ, indiquez au moins un mot, ou cochez « premier message ».', flow_same_option: 'Deux boutons de ce message ont le même texte.', flow_too_long: 'À partir de ce bloc, le bot enverrait plus de 5 messages sans attendre le client, ou tournerait en rond. Ajoutez une question ou des boutons.', too_many: '40 blocs au maximum.', no_form: 'Créez d’abord un formulaire.'
+      flow_no_start: 'Dans le bloc Départ, indiquez au moins un mot, ou cochez « premier message ».', flow_same_option: 'Deux boutons de ce message ont le même texte.', flow_too_long: 'À partir de ce bloc, le bot enverrait plus de 5 messages sans attendre le client, ou tournerait en rond. Ajoutez une question ou des boutons.', too_many: '40 blocs au maximum.', flow_number: 'Le numéro choisi dans le bloc Départ est désactivé. Choisissez-en un autre.', no_form: 'Créez d’abord un formulaire.'
     }
   },
   en: {
@@ -27,12 +28,13 @@ const T = {
     text: 'Message text', question: 'Question', insert: 'Insert:', customerName: "customer's name", options: 'Buttons (optional, 20 letters at most each)', option: 'Button text', addOption: 'Add a button', optionsHelp: 'Up to 3 show as buttons; 4 to 10 show as a list.',
     goTo: 'Leads to', after: 'Then', yes: 'Yes', no: 'No', ends: { ai: 'the AI answers', staff: 'a person answers' }, endAfter: 'wait; the AI answers what follows', label: 'Label given to the customer', noLabel: 'None',
     saveAs: 'Keep the answer under this name (e.g. Area)', saveAsHelp: "The answer shows in the customer's details, and can be used in your messages, conditions and campaigns.",
+    onNumber: 'WhatsApp number', everyNumber: 'All your numbers', numberOff: 'Number switched off', onNumberHelp: 'A chatbot made for one number goes before those for all numbers.',
     test: 'Check whether', tests: { field_is: 'an answer contains a word', field_known: 'an answer is already known', label: 'the customer has a label', hours: 'it is opening time' }, field: 'Name of the answer', value: 'Words, separated by commas', from: 'From', to: 'To', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], hour: (h) => `${h}:00`, cameroon: 'Cameroon time.',
     rule: { field_is: (r) => `"${r.field}" contains: ${r.value}`, field_known: (r) => `"${r.field}" is already known`, label: (_, l) => `Label: ${l}`, hours: (r, d) => `${d}, ${r.from}:00 to ${r.to}:00` },
     catalogueText: 'Text above the catalogue', catalogueDefault: 'Here is our catalogue.', form: 'Form', formText: 'Text above the button (optional: otherwise the form’s own)', afterForm: 'Once filled in', needForm: 'First create a form in Automation, Forms tab.', tryForm: 'Press to fill it in (trial)', needLabel: 'First create a label in the inbox settings.', tryStart: 'Write as a customer would. Nothing is sent.', tryPlaceholder: 'Your message', tryAi: 'Here, the AI answers using your documents.', tryStaff: 'Here, someone from your team takes over.', trySaved: (f, v) => `Kept: ${f} = ${v}`,
     errors: {
       bad_request: 'Give the chatbot a name, and 30 words at most.', limit: 'Maximum number of chatbots reached. Delete one first.', flow_steps: 'This block is incomplete: check the text, the buttons (20 letters at most) and the name of the answer.', flow_stop_word: 'STOP and similar words are for refusing offers. Choose another word.',
-      flow_no_start: 'In the Start block, give at least one word, or tick "first message".', flow_same_option: 'Two buttons of this message have the same text.', flow_too_long: 'From this block, the bot would send more than 5 messages without waiting for the customer, or go round in circles. Add a question or buttons.', too_many: '40 blocks at most.', no_form: 'First create a form.'
+      flow_no_start: 'In the Start block, give at least one word, or tick "first message".', flow_same_option: 'Two buttons of this message have the same text.', flow_too_long: 'From this block, the bot would send more than 5 messages without waiting for the customer, or go round in circles. Add a question or buttons.', too_many: '40 blocks at most.', flow_number: 'The number chosen in the Start block is switched off. Choose another one.', no_form: 'First create a form.'
     }
   }
 };
@@ -41,7 +43,7 @@ const START = 'start';
 const WIDTH = 230;
 const MAX_STEPS = 40;
 
-let flow = { name: '', keywords: '', match_anywhere: false, on_first_message: false, steps: [] };
+let flow = { name: '', keywords: '', match_anywhere: false, on_first_message: false, phone_number_id: null, steps: [] };
 let flowId = new URLSearchParams(location.search).get('flow');
 let isActive = false;
 let dirty = false;
@@ -50,6 +52,7 @@ let wrong = null; // the block the server refused
 let past = []; // earlier versions, for Undo
 let labels = [];
 let forms = [];
+let numbers = []; // the client's WhatsApp numbers in use
 let catalogue = false; // the client has a WhatsApp catalogue (Automation, Sales tab)
 let otherFields = []; // answers other chatbots of this client keep
 let businessName = '';
@@ -383,8 +386,15 @@ function startPanel() {
   return [
     field(t.name, input('input', flow.name, (v) => { flow.name = v; }, { maxLength: 80 })),
     field(t.keywords, input('input', flow.keywords, (v) => { flow.keywords = v; }, { maxLength: 1000 })),
-    ...boxes, el('p', 'hint', t.hint)
+    ...boxes, ...numberChoice(), el('p', 'hint', t.hint)
   ];
+}
+/** Which number the chatbot is for. Only shown to a client with several. */
+function numberChoice() {
+  const gone = flow.phone_number_id && !numbers.some((n) => n.phone_number_id === flow.phone_number_id);
+  if (numbers.length < 2 && !gone) return [];
+  const list = [['', t.everyNumber], ...numbers.map((n) => [n.phone_number_id, numberName(n)]), ...(gone ? [[flow.phone_number_id, t.numberOff]] : [])];
+  return [field(t.onNumber, choice(list, flow.phone_number_id ?? '', (v) => { flow.phone_number_id = v || null; })), el('p', 'hint', t.onNumberHelp)];
 }
 function messagePanel(step, type) {
   const text = input('textarea', step.text, (v) => { step.text = v; }, { rows: 5, maxLength: 1024 });
@@ -460,7 +470,7 @@ function conditionPanel(step) {
 const forServer = () => ({ ...flow, keywords: flow.keywords.split(/[,;]/) });
 /** Shows the block the server refused, next to the message. */
 function pointAt(err) {
-  if (err.code !== 'flow_no_start' && err.code !== 'flow_stop_word' && err.code !== 'bad_request' && !err.step) return;
+  if (err.code !== 'flow_no_start' && err.code !== 'flow_stop_word' && err.code !== 'flow_number' && err.code !== 'bad_request' && !err.step) return;
   wrong = err.step ?? START;
   selected = wrong;
   showSide('panel');
@@ -561,13 +571,14 @@ $('lang').addEventListener('click', () => {
   const [setup, { flows }] = await Promise.all([api('GET', '/setup'), api('GET', '/automation')]);
   labels = setup.labels;
   forms = setup.forms;
+  numbers = setup.numbers.filter((n) => n.is_active);
   catalogue = setup.catalogue;
   otherFields = [...new Set(flows.flatMap((f) => f.steps.map((s) => s.save_as)).filter(Boolean))];
   const found = flows.find((f) => f.id === flowId);
   if (flowId && !found) { flowId = null; history.replaceState(null, '', '/builder'); }
   if (found) {
     isActive = found.is_active;
-    flow = { name: found.name, keywords: found.keywords.join(', '), match_anywhere: found.match_anywhere, on_first_message: found.on_first_message, steps: found.steps };
+    flow = { name: found.name, keywords: found.keywords.join(', '), match_anywhere: found.match_anywhere, on_first_message: found.on_first_message, phone_number_id: found.phone_number_id, steps: found.steps };
   } else {
     flow.steps = [{ id: 's1', x: 320, y: 20, text: '', options: [] }];
   }

@@ -1,4 +1,5 @@
 import { withTenant } from './lib/security.js';
+import { findNumber, readNumbers } from './lib/numbers.js';
 import { describeTemplate, renderTemplate, templateMessage, valuesFor } from './lib/templates.js';
 
 // Refusals that go away by themselves. Meta did not send the message, so it can be tried again.
@@ -23,6 +24,10 @@ export function createCampaignSender({
      WHERE tenant_id = $1::uuid AND campaign_id = $2::uuid AND contact_id = $3::uuid AND status = 'sending'`,
     [r.tenant_id, r.campaign_id, r.contact_id, ...params]
   );
+  const pause = (client, r, reason) => client.query(
+    "UPDATE wa_campaigns SET status = 'paused', pause_reason = $3 WHERE tenant_id = $1::uuid AND id = $2::uuid AND status = 'running'",
+    [r.tenant_id, r.campaign_id, reason]
+  );
   const BACK = "status = 'pending', sent_at = NULL";
 
   async function sendOne(r) {
@@ -43,6 +48,11 @@ export function createCampaignSender({
       }
       if (row.marketing_status !== 'opted_in') {
         await setRecipient(client, r, "status = 'skipped', sent_at = NULL");
+        return null;
+      }
+      if (!findNumber(await readNumbers(client), row.phone_number_id)) { // switched off since the campaign was made
+        await pause(client, r, 'number');
+        await setRecipient(client, r, `${BACK}, attempts = attempts - 1`);
         return null;
       }
       return row;
@@ -68,10 +78,7 @@ export function createCampaignSender({
         const reason = Number.isInteger(code) ? (await client.query('SELECT wa_campaign_pause_reason($1) AS reason', [code])).rows[0]?.reason : null;
         if (reason) {
           // Everyone after this one would fail the same way: stop, and keep this person for when it is fixed.
-          await client.query(
-            "UPDATE wa_campaigns SET status = 'paused', pause_reason = $3 WHERE tenant_id = $1::uuid AND id = $2::uuid AND status = 'running'",
-            [r.tenant_id, r.campaign_id, reason]
-          );
+          await pause(client, r, reason);
           await setRecipient(client, r, `${BACK}, attempts = attempts - 1, error_code = $4, error = $5`, [code, text]);
           return 'paused';
         }
@@ -91,9 +98,9 @@ export function createCampaignSender({
       // Sent, or not certain: staff see it in the conversation, and the bot knows what the customer is answering.
       const status = error ? 'unknown' : 'sent';
       const message = (await client.query(
-        `INSERT INTO wa_messages (tenant_id, contact_id, wa_message_id, role, content, metadata, sender_type, message_type, delivery_status, delivery_error)
-         VALUES ($1::uuid, $2::uuid, $3, 'assistant', $4, jsonb_build_object('campaign_id', $5::text), 'campaign', 'template', $6, $7) RETURNING id`,
-        [r.tenant_id, r.contact_id, wamid, (image ? '[photo] ' : '') + renderTemplate(job.components, values), r.campaign_id, status, text]
+        `INSERT INTO wa_messages (tenant_id, contact_id, wa_message_id, role, content, metadata, sender_type, message_type, delivery_status, delivery_error, phone_number_id)
+         VALUES ($1::uuid, $2::uuid, $3, 'assistant', $4, jsonb_build_object('campaign_id', $5::text), 'campaign', 'template', $6, $7, $8) RETURNING id`,
+        [r.tenant_id, r.contact_id, wamid, (image ? '[photo] ' : '') + renderTemplate(job.components, values), r.campaign_id, status, text, job.phone_number_id]
       )).rows[0];
       await setRecipient(client, r, 'status = $4, message_id = $5, error_code = NULL, error = $6', [status, message.id, text]);
       return status;

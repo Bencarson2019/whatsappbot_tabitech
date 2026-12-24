@@ -93,6 +93,15 @@ test('export: own conversations only, whole or one, by period in Cameroon time',
   for (const q of ['?from=2026-02-31', '?from=x', '?contact=1', '?from=2026-12-03&to=2026-12-02', '?from=2026-12-01&from=2026-12-02']) assert.equal((await get(B.owner, q)).status, 400, q);
 });
 
+test('export: a client with several numbers sees which one each message went through', { skip }, async () => {
+  const C = await makeTenant('C', 'pnC1');
+  await admin.query("INSERT INTO wa_phone_numbers (tenant_id, phone_number_id, display_phone_number, label) VALUES ($1, 'pnC2', '+237 2', 'Ventes')", [C.id]);
+  const at = '2026-12-01T10:00:00Z';
+  await chat(C, '237675000003', 'Eva', [{ from: 'customer', text: 'un', at }, { from: 'customer', text: 'deux', at }, { from: 'customer', text: 'ancien', at }]);
+  await admin.query("UPDATE wa_messages SET phone_number_id = CASE content WHEN 'un' THEN 'pnC1' WHEN 'deux' THEN 'pnC2' END WHERE tenant_id = $1", [C.id]);
+  assert.deepEqual(rowsOf((await get(C.owner)).body).map((r) => [r[6], r[8]]), [['un', 'pnC1'], ['deux', 'Ventes · +237 2'], ['ancien', '']]);
+});
+
 test('export: not for agents or visitors', { skip }, async () => {
   assert.equal((await get(null)).status, 401);
   const { body } = await call(A.owner, 'POST', '/api/inbox/staff', { email: 'agent@a.cm', display_name: 'Agent', role: 'agent' });

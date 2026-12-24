@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { withTenant } from './lib/security.js';
 import { allowedEventUrl } from './automation.js';
+import { findNumber, readNumbers } from './lib/numbers.js';
 import { describeTemplate, renderTemplate, templateMessage, valuesFor } from './lib/templates.js';
 
 const MAX_ATTEMPTS = 5;
@@ -33,7 +34,7 @@ export function createAutomationRunner({
     const job = await withTenant(pool, tenantId, async (client) => {
       const run = (await client.query(
         `SELECT r.step, r.attempts, r.followup_id, r.contact_id, f.steps, c.wa_id, c.wa_user_id, c.profile_name, c.custom_fields, c.marketing_status,
-                c.last_phone_number_id, (SELECT n.phone_number_id FROM current_tenant_phone_numbers() n LIMIT 1) AS first_number,
+                c.last_phone_number_id,
                 (c.bot_paused AND (c.paused_until IS NULL OR c.paused_until > NOW())) AS paused,
                 COALESCE(c.last_user_msg_at > NOW() - INTERVAL '23 hours 55 minutes', FALSE) AS window_open,
                 (SELECT t.image_id FROM wa_templates t WHERE t.tenant_id = r.tenant_id AND t.name = f.steps->r.step->'template'->>'name'
@@ -45,12 +46,16 @@ export function createAutomationRunner({
       )).rows[0];
       if (!run) return null;
       const step = run.steps[run.step];
+      // The number the customer last wrote to. If it was switched off, a template can still go from the main one; text
+      // cannot, because WhatsApp's 24 hours only count on the number the customer wrote to.
+      const numbers = await readNumbers(client);
+      const from = (findNumber(numbers, run.last_phone_number_id) ?? (step?.template ? numbers[0] : null))?.phone_number_id;
       if (run.marketing_status === 'opted_out') await finish(client, "status = 'stopped', stop_reason = 'opted_out'");
       // A colleague has the chat: an automatic message would interrupt them.
       else if (run.paused) await finish(client, "status = 'waiting', attempts = 0, next_at = NOW() + INTERVAL '1 hour'");
       // Text after 24 hours, or an offer to someone who never agreed: WhatsApp's rules say no, so this message is left out.
-      else if (!step || (step.template ? run.marketing_status !== 'opted_in' || !run.own_account : !run.window_open)) await advance(client, run, 0);
-      else return { ...run, message: step };
+      else if (!step || !from || (step.template ? run.marketing_status !== 'opted_in' || !run.own_account : !run.window_open)) await advance(client, run, 0);
+      else return { ...run, message: step, from };
       return null;
     });
     if (!job) return;
@@ -58,7 +63,7 @@ export function createAutomationRunner({
     const { template, text } = job.message;
     const values = template ? valuesFor(template.variables, job) : null;
     const image = template ? describeTemplate(template.components).image : false;
-    const from = job.last_phone_number_id ?? job.first_number;
+    const { from } = job;
     let wamid = null;
     let error = null;
     try {
@@ -79,10 +84,10 @@ export function createAutomationRunner({
         return;
       }
       await client.query(
-        `INSERT INTO wa_messages (tenant_id, contact_id, wa_message_id, role, content, metadata, sender_type, message_type, delivery_status, delivery_error)
-         VALUES ($1::uuid, $2::uuid, $3, 'assistant', $4, jsonb_build_object('followup_id', $5::text), 'bot', $6, $7, $8)`,
+        `INSERT INTO wa_messages (tenant_id, contact_id, wa_message_id, role, content, metadata, sender_type, message_type, delivery_status, delivery_error, phone_number_id)
+         VALUES ($1::uuid, $2::uuid, $3, 'assistant', $4, jsonb_build_object('followup_id', $5::text), 'bot', $6, $7, $8, $9)`,
         [tenantId, job.contact_id, wamid, template ? (image ? '[photo] ' : '') + renderTemplate(template.components, values) : text, job.followup_id,
-          template ? 'template' : 'text', error ? 'unknown' : 'sent', error ? String(error.message).slice(0, 300) : null]
+          template ? 'template' : 'text', error ? 'unknown' : 'sent', error ? String(error.message).slice(0, 300) : null, from]
       );
       if (error) await finish(client, "status = 'stopped', stop_reason = 'unknown'");
       else await advance(client, job, 1);

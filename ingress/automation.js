@@ -7,6 +7,7 @@ import { cleanFlow, matchFlow } from './lib/flows.js';
 import { BUSINESS_TYPES, flowSet, insertFlow } from './lib/flow-sets.js';
 import { cleanVariables, describeTemplate } from './lib/templates.js';
 import { readAccount } from './campaigns.js';
+import { findNumber, readNumbers } from './lib/numbers.js';
 import { salesSettings } from './lib/orders.js';
 
 const MAX_DOCUMENTS = 50;
@@ -42,7 +43,7 @@ export function registerAutomationRoutes(router, { staff, managers, idParam, han
       const settings = (await client.query('SELECT share_chats, events_url, events_secret, events_error FROM wa_automation_settings WHERE tenant_id = $1::uuid', id)).rows[0];
       return {
         documents: (await client.query('SELECT id, name, chars, created_at FROM wa_documents WHERE tenant_id = $1::uuid ORDER BY lower(name)', id)).rows,
-        flows: (await client.query('SELECT id, name, keywords, match_anywhere, on_first_message, steps, is_active FROM wa_flows WHERE tenant_id = $1::uuid ORDER BY created_at, id', id)).rows,
+        flows: (await client.query('SELECT id, name, keywords, match_anywhere, on_first_message, steps, is_active, phone_number_id FROM wa_flows WHERE tenant_id = $1::uuid ORDER BY created_at, id', id)).rows,
         followups: (await client.query(
           `SELECT f.id, f.name, f.starts_on, f.label_id, f.steps, f.is_active, n.*
            FROM wa_followups f CROSS JOIN LATERAL (
@@ -115,12 +116,21 @@ export function registerAutomationRoutes(router, { staff, managers, idParam, han
   router.delete('/documents/:id', ...managers, idParam, remove('wa_documents'));
 
   // ---------------------------------------------------------------- chat flows
+  /** The number a flow is for: null = every number. False when it is not one of the client's numbers in use. */
+  async function flowNumber(req, client) {
+    const id = req.body.phone_number_id || null;
+    return id === null || findNumber(await readNumbers(client), id) ? id : false;
+  }
   router.post('/flows', ...managers, json, handle(async (req, res) => {
     const flow = cleanFlow(req.body);
     if (flow.error) return res.status(400).json(flow);
-    const row = await inTenant(req, async (client) => (await count(client, 'wa_flows', req) >= MAX_FLOWS ? null
-      : (await insertFlow(client, req.staff.tenant_id, flow, req.body.is_active !== false)).rows[0]));
-    if (!row) return res.status(409).json({ error: 'limit' });
+    const row = await inTenant(req, async (client) => {
+      const number = await flowNumber(req, client);
+      if (number === false) return { error: 'flow_number', status: 400 };
+      if (await count(client, 'wa_flows', req) >= MAX_FLOWS) return { error: 'limit', status: 409 };
+      return (await insertFlow(client, req.staff.tenant_id, flow, req.body.is_active !== false, number)).rows[0];
+    });
+    if (row.error) return res.status(row.status).json({ error: row.error });
     audit('flow_added', req, { id: row.id });
     return res.status(201).json(row);
   }));
@@ -161,12 +171,16 @@ export function registerAutomationRoutes(router, { staff, managers, idParam, han
   router.put('/flows/:id', ...managers, idParam, json, handle(async (req, res) => {
     const f = cleanFlow(req.body);
     if (f.error) return res.status(400).json(f);
-    const { rowCount } = await inTenant(req, (client) => client.query(
-      `UPDATE wa_flows SET name = $3, keywords = $4::text[], match_anywhere = $5, on_first_message = $6, steps = $7::jsonb, updated_at = NOW()
-       WHERE tenant_id = $1::uuid AND id = $2::uuid`,
-      [req.staff.tenant_id, req.params.id, f.name, f.keywords, f.match_anywhere, f.on_first_message, JSON.stringify(f.steps)]
-    ));
-    if (!rowCount) return res.status(404).json({ error: 'not_found' });
+    const changed = await inTenant(req, async (client) => {
+      const number = await flowNumber(req, client);
+      return number === false ? null : client.query(
+        `UPDATE wa_flows SET name = $3, keywords = $4::text[], match_anywhere = $5, on_first_message = $6, steps = $7::jsonb, phone_number_id = $8, updated_at = NOW()
+         WHERE tenant_id = $1::uuid AND id = $2::uuid`,
+        [req.staff.tenant_id, req.params.id, f.name, f.keywords, f.match_anywhere, f.on_first_message, JSON.stringify(f.steps), number]
+      );
+    });
+    if (!changed) return res.status(400).json({ error: 'flow_number' });
+    if (!changed.rowCount) return res.status(404).json({ error: 'not_found' });
     audit('flow_changed', req, { id: req.params.id });
     return res.json({ ok: true });
   }));

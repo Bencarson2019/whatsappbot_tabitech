@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import { UUID_RE, createFailureLock, createRateLimiter, logSecurityEvent, requireBearer, withTenant } from './lib/security.js';
 import { INBOUND_TYPES, MAX_FILE_BYTES, cleanFileName, inspectUpload, serveFile } from './lib/inbox-files.js';
+import { findNumber, readNumbers } from './lib/numbers.js';
 import { registerInboxTools } from './inbox-tools.js';
 import { registerExportRoutes } from './inbox-export.js';
 import { registerCampaignRoutes } from './campaigns.js';
@@ -36,7 +37,7 @@ const WINDOW_OPEN = `COALESCE(c.last_user_msg_at > NOW() - INTERVAL '23 hours 59
 
 const CONVERSATION = `c.id, c.profile_name, c.wa_id, c.last_message_at, ${PAUSED} AS with_staff, ${NEEDS_PERSON} AS needs_person,
   ${UNREAD} AS unread, ${WINDOW_OPEN} AS can_reply, c.last_user_msg_at + INTERVAL '24 hours' AS window_ends_at,
-  c.last_phone_number_id IS NOT NULL AS has_number, taker.display_name AS taken_over_by, CASE WHEN ${PAUSED} THEN c.paused_by_user_id END AS assigned_to,
+  c.last_phone_number_id IS NOT NULL AS has_number, c.last_phone_number_id AS number_id, taker.display_name AS taken_over_by, CASE WHEN ${PAUSED} THEN c.paused_by_user_id END AS assigned_to,
   ARRAY(SELECT cl.label_id FROM wa_contact_labels cl WHERE cl.contact_id = c.id AND cl.tenant_id = c.tenant_id) AS label_ids,
   c.marketing_status, c.custom_fields AS fields,
   (SELECT jsonb_build_object('headline', a.headline, 'url', a.ad_url) FROM wa_ad_referrals a WHERE a.tenant_id = c.tenant_id AND a.contact_id = c.id
@@ -221,7 +222,7 @@ export function registerInboxRoutes(app, runtimePool, {
     const { user_id: id, display_name, email, role, language, business_name } = req.staff;
     // Only the owner can connect a number, so only the owner is told that it is missing.
     const needsNumber = Boolean(connect) && role === 'owner' &&
-      !(await inTenant(req, (client) => client.query('SELECT 1 FROM current_tenant_phone_numbers() LIMIT 1'))).rows.length;
+      !(await inTenant(req, (client) => readNumbers(client))).length;
     if (language) setLanguageCookie(res, language);
     res.json({ id, display_name, email, role, language, business_name, needs_number: needsNumber });
   }));
@@ -249,6 +250,7 @@ export function registerInboxRoutes(app, runtimePool, {
     const phoneLike = /^\d{3,}$/.test(digits) ? `%${digits}%` : null;
     const where = { all: 'TRUE', needs_person: needsMe('$7'), mine: mine('$7'), unread: UNREAD }[filter];
     const label = UUID_RE.test(String(req.query.label ?? '')) ? req.query.label : null;
+    const number = typeof req.query.number === 'string' && req.query.number ? req.query.number.slice(0, 64) : null; // the one the customer last wrote to
 
     const data = await inTenant(req, async (client) => {
       // Milliseconds are what the cursor carries (JS dates), so rows are ordered and compared at that precision.
@@ -260,10 +262,11 @@ export function registerInboxRoutes(app, runtimePool, {
            AND $7::uuid IS NOT NULL -- always true; every parameter must appear in the query
            AND ($8::uuid IS NULL OR EXISTS (
              SELECT 1 FROM wa_contact_labels f WHERE f.contact_id = c.id AND f.tenant_id = c.tenant_id AND f.label_id = $8::uuid))
+           AND ($9::text IS NULL OR c.last_phone_number_id = $9::text)
            AND ($2 = '' OR c.profile_name ILIKE $3 OR c.wa_id LIKE $4)
            AND ($5::timestamptz IS NULL OR (date_trunc('milliseconds', c.last_message_at), c.id) < ($5::timestamptz, $6::uuid))
          ORDER BY date_trunc('milliseconds', c.last_message_at) DESC, c.id DESC LIMIT ${PAGE + 1}`,
-        [req.staff.tenant_id, q, like, phoneLike, beforeAt ?? null, beforeId ?? null, req.staff.user_id, label]
+        [req.staff.tenant_id, q, like, phoneLike, beforeAt ?? null, beforeId ?? null, req.staff.user_id, label, number]
       );
       const counts = (await client.query(
         `SELECT count(*) FILTER (WHERE ${needsMe('$2')})::int AS needs_person, count(*) FILTER (WHERE ${UNREAD})::int AS unread,
@@ -289,7 +292,7 @@ export function registerInboxRoutes(app, runtimePool, {
       )).rows[0];
       if (!conversation) return null;
       const { rows } = await client.query(
-        `SELECT m.id::text AS id, ${SENDER} AS sender, m.message_type AS type, m.content AS text, m.created_at, m.delivery_error,
+        `SELECT m.id::text AS id, ${SENDER} AS sender, m.message_type AS type, m.content AS text, m.created_at, m.delivery_error, m.phone_number_id AS number_id,
                 CASE WHEN m.delivery_status = 'sending' AND m.created_at < NOW() - INTERVAL '2 minutes' THEN 'unknown'
                      ELSE m.delivery_status END AS delivery_status,
                 COALESCE((m.metadata->>'transcription_failed')::boolean, FALSE) AS transcription_failed,
@@ -387,11 +390,13 @@ export function registerInboxRoutes(app, runtimePool, {
       if (contact.assigned_to && contact.assigned_to !== userId && contact.assigned_to !== seenAssignee) return { status: 409, error: 'assigned_elsewhere' };
       if (!contact.can_reply) return { status: 409, error: 'window_closed' };
       if (!contact.last_phone_number_id) return { status: 409, error: 'no_number' };
+      // WhatsApp's 24 hours only count on the number the customer wrote to, so another number cannot answer instead.
+      if (!findNumber(await readNumbers(client), contact.last_phone_number_id)) return { status: 409, error: 'number_off' };
       const message = (await client.query(
-        `INSERT INTO wa_messages (tenant_id, contact_id, role, content, sender_type, sent_by_user_id, client_ref, delivery_status, message_type)
-         VALUES ($1::uuid, $2::uuid, 'assistant', $3, 'staff', $4::uuid, $5::uuid, 'sending', $6)
+        `INSERT INTO wa_messages (tenant_id, contact_id, role, content, sender_type, sent_by_user_id, client_ref, delivery_status, message_type, phone_number_id)
+         VALUES ($1::uuid, $2::uuid, 'assistant', $3, 'staff', $4::uuid, $5::uuid, 'sending', $6, $7)
          ON CONFLICT (tenant_id, client_ref) WHERE client_ref IS NOT NULL DO NOTHING RETURNING id`,
-        [tenantId, req.params.id, content, userId, clientRef, type]
+        [tenantId, req.params.id, content, userId, clientRef, type, contact.last_phone_number_id]
       )).rows[0];
       if (!message) return { duplicate: true };
       if (file) await storeFile(client, tenantId, message.id, file);

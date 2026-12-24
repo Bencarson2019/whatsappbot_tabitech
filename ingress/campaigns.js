@@ -1,6 +1,7 @@
 import express from 'express';
 import qrcode from 'qrcode-generator';
 import { saveImage } from './lib/images.js';
+import { findNumber, readNumbers } from './lib/numbers.js';
 import { inspectUpload, serveFile } from './lib/inbox-files.js';
 import { MetaError, createGraph, metaHandler } from './lib/graph.js';
 import { UUID_RE, createRateLimiter } from './lib/security.js';
@@ -41,7 +42,7 @@ export async function readAccount(client, tenantId, plans = null) {
     `SELECT t.plan_code, t.subscription_status, w.waba_id FROM tenants t
      LEFT JOIN tenant_wa_credentials w ON w.tenant_id = t.id WHERE t.id = $1::uuid`, [tenantId]
   )).rows[0];
-  const numbers = (await client.query('SELECT * FROM current_tenant_phone_numbers()')).rows;
+  const numbers = await readNumbers(client);
   const blocked = plans && !plans.includes(row?.plan_code) ? 'plan' : !['trialing', 'active'].includes(row?.subscription_status) ? 'unpaid'
     : !row.waba_id || !numbers.length ? 'no_account' : null;
   return { wabaId: row?.waba_id, numbers, blocked };
@@ -181,8 +182,8 @@ export function registerCampaignRoutes(router, { staff, managers, idParam, handl
   // Opens a chat with the client's number, with a first message already written.
   router.get('/qr', ...managers, handle(async (req, res) => {
     const text = typeof req.query.text === 'string' ? req.query.text.trim().slice(0, 200) : '';
-    const { rows } = await inTenant(req, (client) => client.query('SELECT * FROM current_tenant_phone_numbers()'));
-    const number = req.query.phone_number_id ? rows.find((n) => n.phone_number_id === req.query.phone_number_id) : rows[0];
+    const numbers = await inTenant(req, (client) => readNumbers(client));
+    const number = req.query.phone_number_id ? findNumber(numbers, req.query.phone_number_id) : numbers[0];
     const digits = String(number?.display_phone_number ?? '').replace(/\D/g, '');
     if (digits.length < 8) return res.status(404).json({ error: 'no_number' });
     const link = `https://wa.me/${digits}${text ? `?text=${encodeURIComponent(text)}` : ''}`;
@@ -291,7 +292,7 @@ export function registerCampaignRoutes(router, { staff, managers, idParam, handl
     const data = await inTenant(req, async (client) => {
       const { numbers, blocked } = await account(client, req.staff.tenant_id);
       const { rows } = await client.query(
-        `SELECT k.id, k.name, k.template_name, k.status, k.pause_reason, k.scheduled_at, k.created_at, k.finished_at, k.daily_limit, n.*,
+        `SELECT k.id, k.name, k.template_name, k.status, k.pause_reason, k.scheduled_at, k.created_at, k.finished_at, k.daily_limit, k.phone_number_id, n.*,
                 (SELECT count(*)::int FROM wa_campaign_recipients f WHERE f.campaign_id = k.id AND f.tenant_id = k.tenant_id AND f.status = 'failed' AND f.error_code = 131049) AS capped
          FROM wa_campaigns k
          CROSS JOIN LATERAL (SELECT ${COUNTS} FROM wa_campaign_recipients r WHERE r.campaign_id = k.id AND r.tenant_id = k.tenant_id) n
@@ -320,7 +321,7 @@ export function registerCampaignRoutes(router, { staff, managers, idParam, handl
     const imageId = about.image ? b.image_id || template.image_id : null;
     if (about.image && !imageId) return { status: 400, error: 'missing_picture' };
     if (imageId && !(await client.query('SELECT 1 FROM wa_images WHERE tenant_id = $1::uuid AND id = $2::uuid', [req.staff.tenant_id, imageId])).rows[0]) return { status: 404, error: 'not_found' };
-    const number = req.account.numbers.find((n) => n.phone_number_id === b.phone_number_id) ?? (b.phone_number_id ? null : req.account.numbers[0]);
+    const number = b.phone_number_id ? findNumber(req.account.numbers, b.phone_number_id) : req.account.numbers[0];
     if (!number) return { status: 400, error: 'bad_request' };
     return { template, variables, include, exclude, imageId, buttons: about.buttons, phoneNumberId: number.phone_number_id };
   }

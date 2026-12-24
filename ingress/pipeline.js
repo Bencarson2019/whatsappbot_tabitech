@@ -7,6 +7,7 @@ import { openFormReply, parseFormReply } from './lib/forms.js';
 import { createGraph } from './lib/graph.js';
 import { orderText, parseOrder, paymentText, salesSettings } from './lib/orders.js';
 import { findFlowSteps, stepMessage, stepText } from './lib/flows.js';
+import { describeNumbers, readNumbers } from './lib/numbers.js';
 import { CONSENT_REPLY, consentIntent, setConsent } from './lib/consent.js';
 
 export const DEFAULT_SYSTEM_PROMPT =
@@ -214,7 +215,7 @@ export function createPipeline({
       const settings = await withTenant(runtimePool, tenantId, (client) => salesSettings(client, tenantId));
       const text = paymentText(order, { url, instructions: settings.provider === 'manual' ? settings.instructions : null, fromCatalogue: true });
       const wamid = await sendWhatsAppText(tenantId, evt.phoneNumberId, evt, text);
-      await saveAssistantReply(tenantId, contactId, wamid, text, false, { order_id: order.id });
+      await saveAssistantReply(tenantId, contactId, wamid, text, false, { order_id: order.id }, evt.phoneNumberId);
     } catch (err) {
       console.error('order not answered', { tenantId, orderId: order.id, error: err.message });
     }
@@ -302,12 +303,13 @@ export function createPipeline({
     });
   }
 
-  async function saveAssistantReply(tenantId, contactId, wamid, text, handoff, extraMetadata = {}) {
+  /** phoneNumberId: the client's number it was sent from. */
+  async function saveAssistantReply(tenantId, contactId, wamid, text, handoff, extraMetadata = {}, phoneNumberId = null) {
     await withTenant(runtimePool, tenantId, (client) =>
       client.query(
         `WITH ins AS (
-           INSERT INTO wa_messages (tenant_id, contact_id, wa_message_id, role, content, metadata, sender_type, delivery_status)
-           VALUES ($1::uuid, $2::uuid, $3, 'assistant', $4, $6::jsonb || jsonb_build_object('handoff_flagged', $5::boolean), 'bot', 'sent')
+           INSERT INTO wa_messages (tenant_id, contact_id, wa_message_id, role, content, metadata, sender_type, delivery_status, phone_number_id)
+           VALUES ($1::uuid, $2::uuid, $3, 'assistant', $4, $6::jsonb || jsonb_build_object('handoff_flagged', $5::boolean), 'bot', 'sent', $7)
            RETURNING contact_id, tenant_id
          )
          UPDATE wa_contacts c SET bot_paused = CASE WHEN $5::boolean THEN TRUE ELSE c.bot_paused END,
@@ -315,7 +317,7 @@ export function createPipeline({
              paused_reason = CASE WHEN $5::boolean AND NOT (c.bot_paused AND c.paused_reason = 'staff_takeover')
                                   THEN 'claude_handoff' ELSE c.paused_reason END, updated_at = NOW()
          FROM ins WHERE c.id = ins.contact_id AND c.tenant_id = ins.tenant_id`,
-        [tenantId, contactId, wamid, text, handoff, JSON.stringify(extraMetadata)]
+        [tenantId, contactId, wamid, text, handoff, JSON.stringify(extraMetadata), phoneNumberId]
       )
     );
   }
@@ -445,8 +447,8 @@ export function createPipeline({
              RETURNING id, tenant_id, bot_paused, paused_until
            ),
            inserted_msg AS (
-             INSERT INTO wa_messages (tenant_id, contact_id, wa_message_id, role, content, metadata, sender_type, message_type)
-             SELECT uc.tenant_id, uc.id, $4, 'user', $5, $6::jsonb, 'customer', $7 FROM upserted_contact uc
+             INSERT INTO wa_messages (tenant_id, contact_id, wa_message_id, role, content, metadata, sender_type, message_type, phone_number_id)
+             SELECT uc.tenant_id, uc.id, $4, 'user', $5, $6::jsonb, 'customer', $7, $9 FROM upserted_contact uc
              ON CONFLICT (tenant_id, wa_message_id) WHERE wa_message_id IS NOT NULL DO NOTHING RETURNING id
            )
            SELECT uc.id AS contact_id, (SELECT id FROM inserted_msg) IS NOT NULL AS is_new_message, (SELECT id FROM inserted_msg) AS message_id,
@@ -498,7 +500,7 @@ export function createPipeline({
         if (evt.kind === 'form') {
           // Thanks from the form itself, then the rest of the chatbot that sent it. The AI has nothing to answer.
           if (!filled || !['trialing', 'active'].includes(tenant.subscription_status)) return { ...row, claude_messages: [] };
-          const next = filled.after ? await findFlowSteps(client, tenantId, row.contact_id, row.message_id, { after: filled.after }) : null;
+          const next = filled.after ? await findFlowSteps(client, tenantId, row.contact_id, row.message_id, { after: filled.after, phoneNumberId: evt.phoneNumberId }) : null;
           return { ...row, flow: { flowId: null, staff: false, ...next, steps: [{ id: 'thanks', text: filled.form.thanks }, ...(next?.steps ?? [])] }, claude_messages: [] };
         }
         // The client's own menus and fixed answers come before the AI and do not use its quota.
@@ -518,7 +520,7 @@ export function createPipeline({
       // The choice is already stored. If this confirmation cannot be sent, the AI must not answer in its place.
       try {
         const wamid = await sendWhatsAppText(tenantId, evt.phoneNumberId, evt, CONSENT_REPLY[state.consent]);
-        await saveAssistantReply(tenantId, state.contact_id, wamid, CONSENT_REPLY[state.consent], false, { consent: state.consent });
+        await saveAssistantReply(tenantId, state.contact_id, wamid, CONSENT_REPLY[state.consent], false, { consent: state.consent }, evt.phoneNumberId);
       } catch (err) {
         console.error('consent confirmation not sent', { tenantId, error: err.message });
       }
@@ -548,7 +550,7 @@ export function createPipeline({
         return;
       }
       try {
-        await saveAssistantReply(tenantId, contactId, wamid, text, handoff, metadata);
+        await saveAssistantReply(tenantId, contactId, wamid, text, handoff, metadata, evt.phoneNumberId);
       } catch (err) {
         await fail(tenantId, { ...evt, reply: { wamid, text, handoff, metadata } }, 'save_reply', err, contactId);
         return;
@@ -616,7 +618,7 @@ export function createPipeline({
         return 'failed';
       }
       try {
-        await saveAssistantReply(tenantId, contactId, wamid, audioFallbackReply, false, { audio_fallback: true });
+        await saveAssistantReply(tenantId, contactId, wamid, audioFallbackReply, false, { audio_fallback: true }, evt.phoneNumberId);
       } catch (err) {
         const reply = { wamid, text: audioFallbackReply, handoff: false, metadata: { audio_fallback: true } };
         await fail(tenantId, { ...evt, reply }, 'save_reply', err, contactId);
@@ -644,7 +646,9 @@ export function createPipeline({
     let needsHandoff;
     try {
       const question = messages.filter((m) => m.role === 'user').slice(-2).map((m) => m.content).join('\n');
-      const knowledge = await withTenant(runtimePool, tenantId, (client) => findKnowledge(client, tenantId, question));
+      const knowledge = await withTenant(runtimePool, tenantId, async (client) => [
+        describeNumbers(await readNumbers(client), evt.phoneNumberId), await findKnowledge(client, tenantId, question)
+      ].filter(Boolean).join('\n\n'));
       ({ cleanText, needsHandoff } = await generateReply(tenant.system_prompt, messages, knowledge));
     } catch (err) {
       await refundQuota(tenantId);
@@ -667,7 +671,7 @@ export function createPipeline({
     }
 
     try {
-      await saveAssistantReply(tenantId, contactId, outboundWamid, cleanText, needsHandoff);
+      await saveAssistantReply(tenantId, contactId, outboundWamid, cleanText, needsHandoff, {}, evt.phoneNumberId);
     } catch (err) {
       // The reply was delivered, so the quota stays consumed; only the transcript/handoff write is lost. The reply
       // goes into the dead letter so the retry worker can save it without sending it again.

@@ -18,6 +18,7 @@ filter. Clients never get a database login.
 | The AI and staff only see their own client's documents, menus and follow-ups. Events go only to the client's own address, at allowed hosts | `automation.pg.test.js` |
 | The portal returns one client's data and cannot change another's | same |
 | Only a client's owner can connect a WhatsApp number, and never one that another client uses | `connect-whatsapp.pg.test.js` |
+| A client only sees, names and sends from its own numbers | `several-numbers.pg.test.js` |
 | Anything clients log in to takes the client from the login, never from the request | `inbox.pg.test.js` for the staff inbox; `/portal` is for Tabitech staff only |
 
 `wa_admin` is used only by the onboarding and WhatsApp token screens. `ADMIN_API_TOKEN` opens every client's portal, so

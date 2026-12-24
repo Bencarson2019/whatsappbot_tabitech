@@ -78,6 +78,7 @@ const T = {
 
 let data = { documents: [], flows: [], followups: [], team: [], settings: {}, hours: [8, 20], business_types: [], blocked: null };
 let labels = [];
+let numbers = []; // the client's WhatsApp numbers
 let fields = [];
 let templates = null;
 let formData = { forms: [], blocked: null };
@@ -142,7 +143,8 @@ function render() {
   }));
   options($('set-form').elements.business_type, [['', t.choose], ...data.business_types.map((b) => [b, t.types[b]])]);
   fill('flow-list', data.flows.map((f) => {
-    const li = card(f.name, f.is_active, [t.starts(f.keywords, f.on_first_message)]);
+    const only = numbers.length > 1 && numbers.find((n) => n.phone_number_id === f.phone_number_id);
+    const li = card(f.name, f.is_active, [t.starts(f.keywords, f.on_first_message), ...(only ? [numberName(only)] : [])]);
     const first = f.steps.find((s) => s.text);
     const edit = el('a', 'button', t.edit);
     edit.href = `/builder?flow=${f.id}`;
@@ -406,7 +408,7 @@ $('settings-form').addEventListener('submit', (event) => {
   lang = me.language === 'en' ? 'en' : 'fr';
   useLanguage(lang, T);
   $('business').textContent = me.business_name;
-  labels = (await api('GET', '/setup')).labels;
+  ({ labels, numbers } = await api('GET', '/setup'));
   $('page').hidden = false;
   return load();
 })().catch((err) => { useLanguage(lang, T); $('page').hidden = false; show(err); });
