@@ -13,7 +13,7 @@ const T = {
     allLabels: 'Toutes les étiquettes', labelsTitle: 'Étiquettes', labelsHelp: 'Pour classer les clients, par exemple « VIP » ou « À relancer ». Supprimer une étiquette la retire de tous les clients.', color: 'Couleur', add: 'Ajouter',
     colors: { grey: 'Gris', green: 'Vert', blue: 'Bleu', amber: 'Orange', red: 'Rouge', violet: 'Violet' },
     quickTitle: 'Réponses rapides', quickHelp: 'Dans une conversation, tapez / puis le raccourci pour insérer la réponse.', shortcut: 'Raccourci (sans espace)', message: 'Message',
-    attach: 'Joindre une photo ou un document', removeFile: 'Retirer', caption: 'Légende (facultatif)…', openFile: 'Ouvrir le fichier', fileExpired: "Fichier supprimé par WhatsApp : il n'a pas été ouvert dans les 7 jours.", fileUnavailable: "Le fichier n'a pas pu être ouvert. Il est peut-être trop lourd (plus de 16 Mo).",
+    attach: 'Joindre une photo ou un document', sendForm: 'Envoyer un formulaire', fromAd: 'Venu par la publicité :', unnamedAd: '(sans titre)', sendMore: 'Envoyer un formulaire, le catalogue ou une demande de paiement', sendCatalogue: 'Envoyer le catalogue', askPayment: 'Demander un paiement', amount: 'Montant (FCFA)', what: 'Pour quoi ?', sendRequest: 'Envoyer la demande', removeFile: 'Retirer', caption: 'Légende (facultatif)…', openFile: 'Ouvrir le fichier', fileExpired: "Fichier supprimé par WhatsApp : il n'a pas été ouvert dans les 7 jours.", fileUnavailable: "Le fichier n'a pas pu être ouvert. Il est peut-être trop lourd (plus de 16 Mo).",
     team: 'Équipe', all: 'Toutes', needsPerson: 'À traiter', unread: 'Non lues', search: 'Rechercher un nom ou un numéro', more: 'Afficher plus',
     pickOne: 'Choisissez une conversation.', none: 'Aucune conversation ici.', send: 'Envoyer', close: 'Fermer', offline: 'Connexion perdue. Nouvel essai en cours…',
     takeOver: 'Prendre la main', handBack: 'Rendre au bot', botOn: 'Le bot répond à ce client.', needsYou: 'Ce client attend une personne. Le bot est en pause.',
@@ -27,14 +27,14 @@ const T = {
     sending: 'Envoi…', sent: 'Envoyé', delivered: 'Reçu', read: 'Lu', failed: "Échec de l'envoi", unknown: "Envoi non confirmé. Vérifiez avant d'envoyer à nouveau.",
     cardProblem: "Meta a refusé l'envoi : vérifiez la carte de paiement de votre compte WhatsApp Business.",
     voice: 'Note vocale', voiceFailed: "Note vocale : le texte n'a pas pu être extrait.",
-    labels: { photo: 'Photo', video: 'Vidéo', document: 'Document', sticker: 'Sticker', location: 'Position', 'contact card': 'Contact', order: 'Commande', 'unsupported message': 'Message non pris en charge' },
+    labels: { photo: 'Photo', video: 'Vidéo', document: 'Document', sticker: 'Sticker', location: 'Position', 'contact card': 'Contact', order: 'Commande', form: 'Formulaire', payment: 'Demande de paiement', catalogue: 'Catalogue', 'unsupported message': 'Message non pris en charge' },
     addPerson: 'Ajouter une personne', name: 'Nom', role: 'Rôle', createLink: "Créer le lien d'accès", copy: 'Copier', copied: 'Copié',
     inviteHelp: "Envoyez ce lien à cette personne uniquement. Il sert une seule fois et expire dans 3 jours.",
     roles: { owner: 'Propriétaire', manager: 'Responsable', agent: 'Agent' }, off: 'désactivé', pending: 'lien envoyé, pas encore utilisé', newLink: 'Nouveau lien', disable: 'Désactiver', enable: 'Réactiver',
     alert: (n) => `${n} client(s) à traiter`,
     errors: {
       bad_code: 'Code incorrect ou expiré. Après 5 essais, demandez un nouveau code.', bad_login: 'E-mail ou mot de passe incorrect.', bad_invite: 'Ce lien a expiré ou a déjà servi. Demandez-en un nouveau.', bad_password: 'Le mot de passe doit avoir au moins 10 caractères.',
-      assigned_elsewhere: 'Non envoyé : un collègue vient de prendre cette conversation. Appuyez encore sur Envoyer pour la reprendre.', file_type: 'Ce type de fichier ne peut pas être envoyé. Utilisez une photo, une vidéo MP4, un PDF ou un document Office.', file_too_large: 'Fichier trop lourd : 5 Mo maximum pour une photo, 16 Mo pour le reste.', name_taken: 'Ce nom existe déjà.', limit: 'Nombre maximum atteint.', not_found: 'Introuvable. Actualisez la page.',
+      no_payments: 'Réglez d’abord les paiements dans Automatisation, onglet Ventes.', assigned_elsewhere: 'Non envoyé : un collègue vient de prendre cette conversation. Appuyez encore sur Envoyer pour la reprendre.', file_type: 'Ce type de fichier ne peut pas être envoyé. Utilisez une photo, une vidéo MP4, un PDF ou un document Office.', file_too_large: 'Fichier trop lourd : 5 Mo maximum pour une photo, 16 Mo pour le reste.', name_taken: 'Ce nom existe déjà.', limit: 'Nombre maximum atteint.', not_found: 'Introuvable. Actualisez la page.',
       email_taken: 'Cet e-mail a déjà un accès.', forbidden: "Vous n'avez pas ce droit.", other: 'Une erreur est survenue. Réessayez.', rate: 'Trop de tentatives. Patientez quelques minutes.'
     }
   },
@@ -49,7 +49,7 @@ const T = {
     allLabels: 'All labels', labelsTitle: 'Labels', labelsHelp: 'To sort customers, for example "VIP" or "Call back". Deleting a label removes it from every customer.', color: 'Colour', add: 'Add',
     colors: { grey: 'Grey', green: 'Green', blue: 'Blue', amber: 'Orange', red: 'Red', violet: 'Violet' },
     quickTitle: 'Quick replies', quickHelp: 'In a conversation, type / and the shortcut to insert the reply.', shortcut: 'Shortcut (no spaces)', message: 'Message',
-    attach: 'Attach a photo or document', removeFile: 'Remove', caption: 'Caption (optional)…', openFile: 'Open file', fileExpired: 'File deleted by WhatsApp: it was not opened within 7 days.', fileUnavailable: 'The file could not be opened. It may be too large (over 16 MB).',
+    attach: 'Attach a photo or document', sendForm: 'Send a form', fromAd: 'Came from the ad:', unnamedAd: '(no title)', sendMore: 'Send a form, the catalogue or a payment request', sendCatalogue: 'Send the catalogue', askPayment: 'Request a payment', amount: 'Amount (FCFA)', what: 'What for?', sendRequest: 'Send the request', removeFile: 'Remove', caption: 'Caption (optional)…', openFile: 'Open file', fileExpired: 'File deleted by WhatsApp: it was not opened within 7 days.', fileUnavailable: 'The file could not be opened. It may be too large (over 16 MB).',
     team: 'Team', all: 'All', needsPerson: 'Needs you', unread: 'Unread', search: 'Search a name or number', more: 'Show more',
     pickOne: 'Pick a conversation.', none: 'No conversations here.', send: 'Send', close: 'Close', offline: 'Connection lost. Trying again…',
     takeOver: 'Take over', handBack: 'Hand back to bot', botOn: 'The bot is answering this customer.', needsYou: 'This customer is waiting for a person. The bot is paused.',
@@ -63,14 +63,14 @@ const T = {
     sending: 'Sending…', sent: 'Sent', delivered: 'Delivered', read: 'Read', failed: 'Not sent', unknown: 'Not confirmed. Check before sending again.',
     cardProblem: 'Meta refused to send this: check the payment card on your WhatsApp Business account.',
     voice: 'Voice note', voiceFailed: 'Voice note could not be turned into text.',
-    labels: { photo: 'Photo', video: 'Video', document: 'Document', sticker: 'Sticker', location: 'Location', 'contact card': 'Contact card', order: 'Order', 'unsupported message': 'Unsupported message' },
+    labels: { photo: 'Photo', video: 'Video', document: 'Document', sticker: 'Sticker', location: 'Location', 'contact card': 'Contact card', order: 'Order', form: 'Form', payment: 'Payment request', catalogue: 'Catalogue', 'unsupported message': 'Unsupported message' },
     addPerson: 'Add a person', name: 'Name', role: 'Role', createLink: 'Create access link', copy: 'Copy', copied: 'Copied',
     inviteHelp: 'Send this link to that person only. It works once and expires in 3 days.',
     roles: { owner: 'Owner', manager: 'Manager', agent: 'Agent' }, off: 'switched off', pending: 'link sent, not used yet', newLink: 'New link', disable: 'Switch off', enable: 'Switch on',
     alert: (n) => `${n} customer(s) need you`,
     errors: {
       bad_code: 'Wrong or expired code. After 5 tries, ask for a new code.', bad_login: 'Wrong email or password.', bad_invite: 'This link has expired or was already used. Ask for a new one.', bad_password: 'The password needs at least 10 characters.',
-      assigned_elsewhere: 'Not sent: a colleague has just taken this conversation. Press Send again to take it from them.', file_type: 'This type of file cannot be sent. Use a photo, an MP4 video, a PDF or an Office document.', file_too_large: 'File too large: 5 MB at most for a photo, 16 MB for anything else.', name_taken: 'This name already exists.', limit: 'You have reached the maximum number.', not_found: 'Not found. Reload the page.',
+      no_payments: 'First set up payments in Automation, Sales tab.', assigned_elsewhere: 'Not sent: a colleague has just taken this conversation. Press Send again to take it from them.', file_type: 'This type of file cannot be sent. Use a photo, an MP4 video, a PDF or an Office document.', file_too_large: 'File too large: 5 MB at most for a photo, 16 MB for anything else.', name_taken: 'This name already exists.', limit: 'You have reached the maximum number.', not_found: 'Not found. Reload the page.',
       email_taken: 'This email already has a login.', forbidden: 'You are not allowed to do that.', other: 'Something went wrong. Please try again.', rate: 'Too many attempts. Wait a few minutes.'
     }
   }
@@ -144,6 +144,8 @@ function applyLanguage() {
   $('consent-form').elements.detail.placeholder = t.consentHow;
   $('consent-form').elements.detail.setAttribute('aria-label', t.consentHow);
   $('attach').title = t.attach;
+  $('send-form').title = t.sendMore;
+  $('send-form').setAttribute('aria-label', t.sendMore);
   $('attach').setAttribute('aria-label', t.attach);
   $('label-color').replaceChildren(...Object.entries(t.colors).map(([value, name]) => new Option(name, value)));
   if (me) { renderAvailable(); mediaNodes.clear(); renderSetup(); renderList(); renderThread(); }
@@ -278,6 +280,7 @@ $('sign-out').addEventListener('click', async () => {
 /** "[photo] caption" is how the server labels what the bot cannot read; show the label in the reader's language. */
 function messageText(type, text) {
   if (type === 'text' || type === 'button' || type === 'audio' || !type) return text;
+  if (type === 'form') return String(text).replace(/^\[form\] /, `${t.labels.form} : `);
   const [, label, rest] = /^\[([a-z ]+)\]\s*([\s\S]*)$/.exec(text ?? '') ?? [];
   return Object.hasOwn(t.labels, label ?? '') ? [t.labels[label], rest].filter(Boolean).join(' : ') : text;
 }
@@ -506,6 +509,13 @@ async function change(fn) {
 }
 
 let infoKey = '';
+function renderAd(ad) {
+  $('from-ad').hidden = !ad;
+  if (!ad) return;
+  const name = ad.headline || t.unnamedAd;
+  const link = ad.url ? Object.assign(el('a', '', name), { href: ad.url, target: '_blank', rel: 'noopener noreferrer' }) : name;
+  $('from-ad').replaceChildren(`${t.fromAd} `, link);
+}
 function renderInfo(c) {
   $('assign-box').hidden = !c.with_staff;
   const key = JSON.stringify([lang, c.id, c.assigned_to, c.label_ids, c.marketing_status, c.fields, thread.notes, setup]);
@@ -574,6 +584,7 @@ function renderThread(toEnd = false) {
   $('who-name').textContent = c.profile_name || t.noName;
   $('who-phone').textContent = c.wa_id ? `+${c.wa_id}` : t.noPhone;
   renderInfo(c);
+  renderAd(c.ad);
   const waiting = c.with_staff && !c.taken_over_by;
   $('state').textContent = !c.with_staff ? t.botOn : waiting ? t.needsYou : t.withName(c.taken_over_by);
   $('state').classList.toggle('alert', waiting);
@@ -582,6 +593,8 @@ function renderThread(toEnd = false) {
   const blocked = !c.has_number || !c.can_reply;
   $('text').disabled = blocked;
   $('attach').disabled = blocked || busySending;
+  $('send-form').hidden = !(setup.forms?.length || setup.catalogue || setup.payments);
+  $('send-form').disabled = blocked || busySending;
   $('text').placeholder = attachedFile ? t.caption : t.write;
   $('composer').querySelector('.primary').disabled = blocked || busySending;
   $('composer-note').textContent = !c.can_reply ? t.windowClosed : !c.has_number ? t.noNumber
@@ -647,6 +660,7 @@ function pickQuick(q) {
   $('text').focus();
 }
 function renderQuick() {
+  $('quick').dataset.kind = 'replies';
   const matches = quickMatches();
   quickIndex = Math.min(quickIndex, Math.max(matches.length - 1, 0));
   $('quick').hidden = !matches.length;
@@ -673,6 +687,69 @@ function quickKey(event) {
   return true;
 }
 $('text').addEventListener('input', () => { quickIndex = 0; renderQuick(); });
+
+/** What can be sent besides text opens where quick replies do; pressing a form or the catalogue sends it at once. */
+$('send-form').addEventListener('click', () => {
+  if (!$('quick').hidden && $('quick').dataset.kind === 'send') { renderQuick(); return; }
+  $('quick').dataset.kind = 'send';
+  $('quick').hidden = false;
+  const item = (label, onClick) => {
+    const button = el('button', '', label);
+    button.type = 'button';
+    button.addEventListener('click', onClick);
+    const li = el('li');
+    li.append(button);
+    return li;
+  };
+  $('quick').replaceChildren(
+    ...(setup.forms ?? []).map((f) => item(`${t.sendForm} : ${f.name}`, () => sendFromList('form', { form_id: f.id }))),
+    ...(setup.catalogue ? [item(t.sendCatalogue, () => sendFromList('catalogue', {}))] : []),
+    ...(setup.payments ? [item(t.askPayment, (event) => askPayment(event.target.parentElement))] : [])
+  );
+});
+function askPayment(li) {
+  const form = el('form', 'pay-request');
+  const field = (label, attributes) => {
+    const input = Object.assign(el('input'), { required: true, ...attributes });
+    const node = el('label');
+    node.append(el('span', '', label), input);
+    form.append(node);
+    return input;
+  };
+  const amount = field(t.amount, { type: 'number', min: 100, max: 5_000_000, step: 1 });
+  const what = field(t.what, { type: 'text', maxLength: 200 });
+  form.append(Object.assign(el('button', 'primary', t.sendRequest), { type: 'submit' }));
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    sendFromList('payment', { amount: Number(amount.value), description: what.value.trim() });
+  });
+  li.replaceChildren(form);
+  amount.focus();
+}
+// The same reference is used when the same thing is sent again after a lost answer, so it cannot go twice.
+let listRef = null;
+async function sendFromList(path, body) {
+  const id = openId;
+  if (busySending) return;
+  const what = JSON.stringify([id, path, body]);
+  if (listRef?.what !== what) listRef = { what, ref: crypto.randomUUID() };
+  busySending = true;
+  $('composer-error').textContent = '';
+  renderQuick();
+  renderThread();
+  try {
+    await api('POST', `/conversations/${id}/${path}`, { ...body, client_ref: listRef.ref, seen_assignee: thread.conversation.assigned_to });
+    listRef = null;
+    await loadThread(true);
+    await loadList();
+  } catch (err) {
+    if (id === openId) await loadThread().catch(() => {});
+    if (id === openId && err.code && t.errors[err.code]) $('composer-error').textContent = errorText(err);
+    else if (!(err.status >= 400 && err.status < 500)) onPollError(err);
+  }
+  busySending = false;
+  renderThread();
+}
 
 let attachedFile = null;
 function setFile(file) {
@@ -851,7 +928,8 @@ $('copy-invite').addEventListener('click', async () => {
 
 // ---------------------------------------------------------------- start
 inviteToken = /^#invite=([A-Za-z0-9_-]{43})$/.exec(location.hash)?.[1] ?? null;
+const linkedChat = /^#chat=([0-9a-f-]{36})$/.exec(location.hash)?.[1] ?? null; // from the Sales tab
 if (location.hash) history.replaceState(null, '', location.pathname); // keep the link out of history and screenshots
 applyLanguage();
 if (inviteToken) showLogin();
-else start().catch((err) => { showLogin(); if (err.code !== 'signed_out') $('auth-error').textContent = errorText(err); });
+else start().then(() => linkedChat && openThread(linkedChat)).catch((err) => { showLogin(); if (err.code !== 'signed_out') $('auth-error').textContent = errorText(err); });

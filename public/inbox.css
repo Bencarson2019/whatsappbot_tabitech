@@ -213,3 +213,15 @@ a.primary.button { border-color: var(--accent); color: var(--panel); }
 .picture { display: block; max-width: 100%; max-height: 16rem; border-radius: 8px; margin-bottom: .6rem; }
 .wa-buttons span { display: block; text-align: center; color: var(--accent); border-top: 1px solid var(--line); padding: .4rem 0; font-weight: 600; }
 .poster { display: block; width: min(100%, 20rem); height: auto; margin: 1rem 0; border-radius: 8px; }
+
+/* Forms */
+.answer { border-bottom: 1px solid var(--line); padding: .4rem 0; }
+.answer .fields { margin: .3rem 0; }
+#question-list textarea { width: 100%; }
+
+.pay-request { display: grid; gap: .5rem; padding: .5rem .75rem; }
+.pay-request label { display: grid; gap: .2rem; font-size: .9rem; }
+.order-items { margin: .25rem 0; padding-left: 1.1rem; }
+.quick:has(.pay-request) { max-height: none; }
+#sales h2 { margin-top: 1.5rem; }
+#sales .card h2 { margin-top: 0; }

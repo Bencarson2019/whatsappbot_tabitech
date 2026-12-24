@@ -19,7 +19,8 @@ export class TokenError extends Error {
 }
 
 const KEY_ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
-const aad = (tenantId) => Buffer.from(`tenant_wa_token:v1:${String(tenantId).toLowerCase()}`, 'utf8');
+// `purpose` keeps one kind of secret from being passed off as another.
+const aad = (tenantId, purpose = 'tenant_wa_token') => Buffer.from(`${purpose}:v1:${String(tenantId).toLowerCase()}`, 'utf8');
 
 /** Parses WA_TOKEN_KEYS. Returns null when unset; throws on anything malformed so a bad deploy fails at boot. */
 export function parseKeyRing(value) {
@@ -42,22 +43,22 @@ export function parseKeyRing(value) {
 
 export const tokenFingerprint = (token) => crypto.createHash('sha256').update(String(token), 'utf8').digest('hex').slice(0, 12);
 
-export function encryptToken(keyRing, tenantId, token) {
+export function encryptToken(keyRing, tenantId, token, purpose) {
   if (!keyRing) throw new TokenError('WA_TOKEN_KEYS is not configured');
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', keyRing.keys.get(keyRing.activeKeyId), iv);
-  cipher.setAAD(aad(tenantId));
+  cipher.setAAD(aad(tenantId, purpose));
   const ciphertext = Buffer.concat([cipher.update(String(token), 'utf8'), cipher.final()]);
   return { keyId: keyRing.activeKeyId, iv, ciphertext, authTag: cipher.getAuthTag() };
 }
 
-export function decryptToken(keyRing, tenantId, { key_id: keyId, iv, ciphertext, auth_tag: authTag }) {
+export function decryptToken(keyRing, tenantId, { key_id: keyId, iv, ciphertext, auth_tag: authTag }, purpose) {
   if (!keyRing) throw new TokenError('tenant has a stored WhatsApp token but WA_TOKEN_KEYS is not configured');
   const key = keyRing.keys.get(keyId);
   if (!key) throw new TokenError(`tenant WhatsApp token is encrypted with unknown key id "${keyId}"`);
   try {
     const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
-    decipher.setAAD(aad(tenantId));
+    decipher.setAAD(aad(tenantId, purpose));
     decipher.setAuthTag(authTag);
     return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
   } catch {

@@ -286,6 +286,12 @@ $PSQL -f db/18_automation.sql
 $PSQL -f db/19_campaign_pictures.sql
 # 20. Yearly plans. Required by the payment code, even without yearly prices. Run it again if you ever re-run db/14
 $PSQL -f db/20_yearly_plans.sql
+# 21. Forms inside WhatsApp
+$PSQL -f db/21_forms.sql
+# 22. Catalogue orders and payment links (docs/sales.md)
+$PSQL -f db/22_sales.sql
+# 23. Which ad a customer came from
+$PSQL -f db/23_ad_source.sql
 ```
 
 Create the retry worker's login (`db/10` creates the `wa_dlq_worker` group role it belongs to):
@@ -488,6 +494,7 @@ BILLING_PLAN_MAP={"<stripe_price_id_starter>":"starter","<stripe_price_id_growth
 # Pay now links and WhatsApp billing notices (docs/billing-notices.md)
 # PAY_LINK_SECRET=<PAY_LINK_SECRET>
 # PUBLIC_BASE_URL=https://api.example.com
+# PUBLIC_BASE_URL and WA_TOKEN_KEYS also switch on payment links for clients' own Tranzak accounts (docs/sales.md)
 # BILLING_NOTICE_PHONE_NUMBER_ID=<YOUR_OWN_PHONE_NUMBER_ID>
 
 # Voice notes, optional (docs/voice-notes.md)
@@ -816,7 +823,7 @@ Never point the smoke test at a real tenant's number: it creates a contact and m
 
 ## 15. Go-live checklist
 
-- [ ] All files `db/00` to `db/12`, then `db/14` to `db/20`, run; base schema and pg_cron job verified (`cron.job_run_details` shows a successful run)
+- [ ] All files `db/00` to `db/12`, then `db/14` to `db/23`, run; base schema and pg_cron job verified (`cron.job_run_details` shows a successful run)
 - [ ] `ssh root@` refused, password SSH refused, `ufw status` shows only 22/80/443
 - [ ] `psql` from outside the VPS to 5432/6432 times out
 - [ ] RLS query in step 5 shows `t / t` for all five tables; runtime and ingress roles have `rolbypassrls = f`
