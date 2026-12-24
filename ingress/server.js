@@ -15,6 +15,7 @@ import { registerCheckoutRoutes } from './billing-checkout.js';
 import { createBillingNoticeSender } from './billing-notices.js';
 import { registerOnboardingRoute } from './onboarding.js';
 import { createAutomationRunner } from './automation-runner.js';
+import { createTemplateWriter } from './lib/template-writer.js';
 import { createCampaignSender } from './campaign-sender.js';
 import { createPaymentRunner, createPayments } from './lib/orders.js';
 import { registerInboxRoutes, registerInboxAdminRoutes } from './inbox.js';
@@ -245,6 +246,7 @@ const paymentRunner = createPaymentRunner({ pool: runtimePool, payments, sendWha
 paymentRunner.start();
 registerInboxRoutes(app, runtimePool, {
   campaigns: {
+    writeTemplate: createTemplateWriter({ apiKey: ANTHROPIC_API_KEY, model: ANTHROPIC_MODEL, effort: ANTHROPIC_EFFORT }),
     getToken, sendWhatsAppMessage, mediaFor, appId: META_APP_ID || null, graphVersion: GRAPH_API_VERSION, plans: campaignPlans, hours: [fromHour, toHour],
     priceXaf: Number(process.env.CAMPAIGN_PRICE_XAF) || null
   },
@@ -273,6 +275,12 @@ if (signup) {
     next();
   });
 }
+// Loaded by every visitor of our clients' websites, many behind one mobile network address: its own, higher limit.
+const chatButtonLimiter = createRateLimiter({ windowMs: 60_000, max: 1200, name: 'chat-button' });
+app.get('/chat-button.js', chatButtonLimiter, (_req, res) => {
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  res.sendFile(path.join(__dirname, '../public/chat-button.js'), { maxAge: '1d' });
+});
 app.use(publicLimiter, express.static(path.join(__dirname, '../public'), { extensions: ['html'] }));
 
 // Malformed requests (bad JSON, bad URL encoding, body too large) end here: a short JSON answer, no stack trace.

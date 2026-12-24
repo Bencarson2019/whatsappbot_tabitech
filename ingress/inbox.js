@@ -3,6 +3,7 @@ import express from 'express';
 import { UUID_RE, createFailureLock, createRateLimiter, logSecurityEvent, requireBearer, withTenant } from './lib/security.js';
 import { INBOUND_TYPES, MAX_FILE_BYTES, cleanFileName, inspectUpload, serveFile } from './lib/inbox-files.js';
 import { registerInboxTools } from './inbox-tools.js';
+import { registerExportRoutes } from './inbox-export.js';
 import { registerCampaignRoutes } from './campaigns.js';
 import { registerAutomationRoutes } from './automation.js';
 import { registerFormRoutes } from './forms.js';
@@ -361,6 +362,7 @@ export function registerInboxRoutes(app, runtimePool, {
 
   const helpers = { staff, managers, owner, idParam, handle, inTenant, audit };
   registerInboxTools(router, helpers);
+  registerExportRoutes(router, helpers, { sender: SENDER });
   if (campaigns) registerCampaignRoutes(router, helpers, campaigns);
   if (automation) registerAutomationRoutes(router, helpers, automation);
   if (connect) registerConnectRoutes(router, helpers, connect);

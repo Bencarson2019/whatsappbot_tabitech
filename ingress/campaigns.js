@@ -52,9 +52,10 @@ export async function readAccount(client, tenantId, plans = null) {
  * registerInboxRoutes with its own helpers, so sign-in, roles and the tenant context are the same as in the inbox.
  * Campaigns need a client with its own WhatsApp Business Account, because Meta charges the account that sends.
  * mediaFor (lib/images.js) turns a stored picture into Meta's id. appId: our Meta app, needed to submit templates with a picture.
+ * writeTemplate (lib/template-writer.js) drafts a template with Claude; without it that route does not exist.
  */
 export function registerCampaignRoutes(router, { staff, managers, idParam, handle, inTenant, audit }, {
-  getToken, sendWhatsAppMessage, mediaFor, appId = null, graphVersion = 'v26.0', fetchImpl = fetch, plans, hours, priceXaf = null, timeoutMs = 20_000
+  getToken, sendWhatsAppMessage, mediaFor, writeTemplate = null, appId = null, graphVersion = 'v26.0', fetchImpl = fetch, plans, hours, priceXaf = null, timeoutMs = 20_000
 }) {
   const json = express.json({ limit: '32kb' });
   const metaLimiter = createRateLimiter({ windowMs: 60_000, max: 20, name: 'campaign-meta', keyFn: (req) => req.staff.tenant_id });
@@ -229,6 +230,31 @@ export function registerCampaignRoutes(router, { staff, managers, idParam, handl
     const { rows } = await inTenant(req, (client) => client.query('SELECT * FROM wa_templates WHERE tenant_id = $1::uuid ORDER BY name, language', [req.staff.tenant_id]));
     res.json({ templates: rows.map(shown) });
   }));
+
+  // A draft for the form, nothing more: the manager reads it, changes it and sends it to WhatsApp. Counts as one AI reply.
+  if (writeTemplate) {
+    const draftLimiter = createRateLimiter({ windowMs: 60 * 60_000, max: 20, name: 'template-draft', keyFn: (req) => req.staff.tenant_id });
+    router.post('/templates/draft', ...ready, draftLimiter, json, handle(async (req, res) => {
+      const description = clean(req.body?.description, 600);
+      const { language } = req.body ?? {};
+      if (!description || !['fr', 'en'].includes(language)) return res.status(400).json({ error: 'bad_request' });
+      const tenantId = req.staff.tenant_id;
+      const quota = await inTenant(req, async (client) => (await client.query('SELECT allowed FROM consume_tenant_ai_quota($1::uuid, 1)', [tenantId])).rows[0]);
+      if (!quota?.allowed) return res.status(409).json({ error: 'no_quota' });
+      let draft = null;
+      try {
+        draft = await writeTemplate({ description, language, businessName: req.staff.business_name });
+      } catch (err) {
+        console.error('template draft failed', { tenantId, error: err.message });
+      }
+      if (!draft || draft.refused) {
+        await inTenant(req, (client) => client.query('SELECT refund_tenant_ai_quota($1::uuid, 1)', [tenantId]));
+        return draft ? res.status(422).json({ error: 'draft_refused' }) : res.status(502).json({ error: 'draft_failed' });
+      }
+      audit('template_drafted', req, { language });
+      return res.json(draft);
+    }));
+  }
   router.post('/templates', ...ready, metaLimiter, json, withMeta(async (req, res) => {
     const input = req.body ?? {};
     const imageId = input.image_id || null;
