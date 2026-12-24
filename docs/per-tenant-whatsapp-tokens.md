@@ -10,7 +10,7 @@ number.
 | Cost | Paid to | How |
 |---|---|---|
 | Meta message fees | Meta, by the client | The client's payment method on its own WABA |
-| Meta/WhatsApp setup for the client | You, one time | Setup fee, 50,000 XAF. Collect it separately: Pay now links only sell the plans |
+| Meta/WhatsApp setup for the client | You, one time | Setup fee by plan: 50,000 XAF for Starter, 65,000 for Growth, 100,000 for Pro, covering the plan's numbers. Collect it separately: Pay now links only sell the plans |
 | Monthly plan | You | Pay now link ([billing-notices.md](billing-notices.md)) |
 
 Since 1 October 2026 Meta charges service messages (the bot's replies) after the first 1,000 per number per month.
@@ -30,7 +30,7 @@ Webhooks still arrive through **your** Meta app, so they stay signed with `META_
 2. The token you store can act on their WABA: a **system user token** created in *their* Business Settings
    (System users → add → assign your app and their WABA → Generate token with `whatsapp_business_messaging` and
    `whatsapp_business_management`, no expiry). A 24-hour token from the API Setup page will stop working tomorrow.
-3. Their number's `phone_number_id` is registered for the tenant through onboarding as usual.
+3. Their number's `phone_number_id` is registered for the tenant through onboarding as usual. More numbers: `docs/several-numbers.md`.
 4. Their WABA has an **active payment method**, which the client adds in Meta. Never take a client's card details.
 
 Not supported: a client running **their own Meta app** with its own webhook. Those webhooks are signed with

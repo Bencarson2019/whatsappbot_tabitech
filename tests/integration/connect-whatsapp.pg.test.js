@@ -133,7 +133,7 @@ test('an owner connects a number: token encrypted, webhooks on, number registere
   assert.deepEqual(order, ['1001/subscribed_apps', '5001/register']);
   assert.match(calls.at(-1).body.pin, /^\d{6}$/);
 
-  assert.deepEqual((await status(A)).numbers, [{ phone_number_id: '5001', display_phone_number: '+237 6 75 00 00 01', state: 'ready' }]);
+  assert.deepEqual((await status(A)).numbers, [{ phone_number_id: '5001', display_phone_number: '+237 6 75 00 00 01', label: null, is_main: true, state: 'ready' }]);
   assert.equal((await call(A.owner, 'GET', '/api/inbox/me')).body.needs_number, false);
   assert.equal((await admin.query("SELECT tenant_id FROM resolve_wa_tenant('5001')")).rows[0].tenant_id, A.id);
   assert.equal(await resolver.getToken(A.id), 'EAAtoken-for-1001');
@@ -231,6 +231,20 @@ test('a second number must be in the same account; a number Tabitech switched of
   assert.deepEqual(await numbersOf(A), ['5001', '5002']);
   await admin.query("UPDATE wa_phone_numbers SET is_active = FALSE WHERE phone_number_id = '5002'");
   assert.equal((await connect(A, '1001', '5002')).body.error, 'switched_off');
+});
+
+test('a number more than the plan includes is refused and changes nothing; reconnecting still works', { skip }, async () => {
+  await admin.query("UPDATE tenants SET plan_code = 'starter' WHERE id = $1", [A.id]);
+  accounts[1001].numbers.push({ id: '5003', display: '+237 6 75 00 00 03' });
+  await connect(A, '1001', '5001');
+  await connect(A, '1001', '5002');
+  const before = await stored(A);
+  const refused = await connect(A, '1001', '5003');
+  assert.deepEqual([refused.status, refused.body.error], [409, 'number_limit']);
+  assert.deepEqual(await stored(A), before);
+  assert.deepEqual(await numbersOf(A), ['5001', '5002']);
+  assert.equal((await connect(A, '1001', '5002')).body.state, 'ready');
+  assert.equal((await status(A)).max_numbers, 2);
 });
 
 test('two connections at once for one client never leave a number without its token', { skip }, async () => {

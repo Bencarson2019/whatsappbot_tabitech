@@ -7,7 +7,7 @@ const T = {
     forgotHelp: 'Entrez votre e-mail. Nous vous enverrons un code à 6 chiffres.', sendCode: 'Envoyer le code', backToLogin: 'Retour à la connexion', code: 'Code à 6 chiffres',
     codeSent: "Si cet e-mail a un accès, un code vient d'y être envoyé. Il est valable 15 minutes. Pensez à regarder dans les spams.",
     choosePassword: 'Bienvenue. Choisissez votre mot de passe pour ouvrir la messagerie.', newPassword: 'Nouveau mot de passe (10 caractères minimum)', savePassword: 'Enregistrer et ouvrir',
-    needsNumber: "Votre numéro WhatsApp n'est pas encore connecté. Appuyez ici pour le connecter.", connectWhatsApp: 'Numéro WhatsApp',
+    needsNumber: "Votre numéro WhatsApp n'est pas encore connecté. Appuyez ici pour le connecter.", connectWhatsApp: 'Numéros WhatsApp', allNumbers: 'Tous les numéros', viaNumber: (n) => `Par le numéro ${n}`, answersFrom: (n) => `Votre réponse part du numéro ${n}.`,
     settings: 'Réglages', mine: 'Les miennes', assignTo: 'Confiée à', nobody: 'Personne', removed: 'Ancien membre',
     info: (labels, notes) => `Étiquettes (${labels}) et notes (${notes})`, addNote: 'Ajouter la note', notePlaceholder: "Note interne, jamais envoyée au client", remove: 'Supprimer', noLabels: "Aucune étiquette. Un responsable peut en créer dans Réglages.",
     allLabels: 'Toutes les étiquettes', labelsTitle: 'Étiquettes', labelsHelp: 'Pour classer les clients, par exemple « VIP » ou « À relancer ». Supprimer une étiquette la retire de tous les clients.', color: 'Couleur', add: 'Ajouter',
@@ -34,7 +34,7 @@ const T = {
     alert: (n) => `${n} client(s) à traiter`,
     errors: {
       bad_code: 'Code incorrect ou expiré. Après 5 essais, demandez un nouveau code.', bad_login: 'E-mail ou mot de passe incorrect.', bad_invite: 'Ce lien a expiré ou a déjà servi. Demandez-en un nouveau.', bad_password: 'Le mot de passe doit avoir au moins 10 caractères.',
-      no_payments: 'Réglez d’abord les paiements dans Automatisation, onglet Ventes.', assigned_elsewhere: 'Non envoyé : un collègue vient de prendre cette conversation. Appuyez encore sur Envoyer pour la reprendre.', file_type: 'Ce type de fichier ne peut pas être envoyé. Utilisez une photo, une vidéo MP4, un PDF ou un document Office.', file_too_large: 'Fichier trop lourd : 5 Mo maximum pour une photo, 16 Mo pour le reste.', name_taken: 'Ce nom existe déjà.', limit: 'Nombre maximum atteint.', not_found: 'Introuvable. Actualisez la page.',
+      number_off: 'Non envoyé : le numéro auquel ce client a écrit est désactivé. Contactez Tabitech.', no_payments: 'Réglez d’abord les paiements dans Automatisation, onglet Ventes.', assigned_elsewhere: 'Non envoyé : un collègue vient de prendre cette conversation. Appuyez encore sur Envoyer pour la reprendre.', file_type: 'Ce type de fichier ne peut pas être envoyé. Utilisez une photo, une vidéo MP4, un PDF ou un document Office.', file_too_large: 'Fichier trop lourd : 5 Mo maximum pour une photo, 16 Mo pour le reste.', name_taken: 'Ce nom existe déjà.', limit: 'Nombre maximum atteint.', not_found: 'Introuvable. Actualisez la page.',
       email_taken: 'Cet e-mail a déjà un accès.', forbidden: "Vous n'avez pas ce droit.", other: 'Une erreur est survenue. Réessayez.', rate: 'Trop de tentatives. Patientez quelques minutes.'
     }
   },
@@ -43,7 +43,7 @@ const T = {
     forgotHelp: 'Enter your email. We will send you a 6-digit code.', sendCode: 'Send the code', backToLogin: 'Back to sign in', code: '6-digit code',
     codeSent: 'If this email has a login, a code is on its way. It works for 15 minutes. Check your spam folder too.',
     choosePassword: 'Welcome. Choose your password to open the inbox.', newPassword: 'New password (at least 10 characters)', savePassword: 'Save and open',
-    needsNumber: 'Your WhatsApp number is not connected yet. Tap here to connect it.', connectWhatsApp: 'WhatsApp number',
+    needsNumber: 'Your WhatsApp number is not connected yet. Tap here to connect it.', connectWhatsApp: 'WhatsApp numbers', allNumbers: 'All numbers', viaNumber: (n) => `Through the number ${n}`, answersFrom: (n) => `Your reply goes out from the number ${n}.`,
     settings: 'Settings', mine: 'Mine', assignTo: 'Assigned to', nobody: 'Nobody', removed: 'Former member',
     info: (labels, notes) => `Labels (${labels}) and notes (${notes})`, addNote: 'Add note', notePlaceholder: 'Internal note, never sent to the customer', remove: 'Delete', noLabels: 'No labels yet. A manager can create them in Settings.',
     allLabels: 'All labels', labelsTitle: 'Labels', labelsHelp: 'To sort customers, for example "VIP" or "Call back". Deleting a label removes it from every customer.', color: 'Colour', add: 'Add',
@@ -70,7 +70,7 @@ const T = {
     alert: (n) => `${n} customer(s) need you`,
     errors: {
       bad_code: 'Wrong or expired code. After 5 tries, ask for a new code.', bad_login: 'Wrong email or password.', bad_invite: 'This link has expired or was already used. Ask for a new one.', bad_password: 'The password needs at least 10 characters.',
-      no_payments: 'First set up payments in Automation, Sales tab.', assigned_elsewhere: 'Not sent: a colleague has just taken this conversation. Press Send again to take it from them.', file_type: 'This type of file cannot be sent. Use a photo, an MP4 video, a PDF or an Office document.', file_too_large: 'File too large: 5 MB at most for a photo, 16 MB for anything else.', name_taken: 'This name already exists.', limit: 'You have reached the maximum number.', not_found: 'Not found. Reload the page.',
+      number_off: 'Not sent: the number this customer wrote to is switched off. Contact Tabitech.', no_payments: 'First set up payments in Automation, Sales tab.', assigned_elsewhere: 'Not sent: a colleague has just taken this conversation. Press Send again to take it from them.', file_type: 'This type of file cannot be sent. Use a photo, an MP4 video, a PDF or an Office document.', file_too_large: 'File too large: 5 MB at most for a photo, 16 MB for anything else.', name_taken: 'This name already exists.', limit: 'You have reached the maximum number.', not_found: 'Not found. Reload the page.',
       email_taken: 'This email already has a login.', forbidden: 'You are not allowed to do that.', other: 'Something went wrong. Please try again.', rate: 'Too many attempts. Wait a few minutes.'
     }
   }
@@ -88,9 +88,10 @@ let lang = navigator.language.startsWith('en') ? 'en' : 'fr';
 let t = T[lang];
 
 let me = null;
-let setup = { team: [], labels: [], quick_replies: [] };
+let setup = { team: [], labels: [], quick_replies: [], numbers: [] };
 let filter = 'all';
 let labelFilter = '';
+let numberFilter = '';
 let search = '';
 let extraPages = [];   // conversations loaded with "Show more", refreshed only when the list is reloaded
 let firstPage = [];
@@ -200,7 +201,7 @@ function showLogin() {
   $('notes').replaceChildren();
   mediaNodes.clear();
   setFile(null);
-  labelFilter = '';
+  labelFilter = numberFilter = '';
   $('text').value = '';
   if ($('staff').open) $('staff').close();
   document.title = 'WA Desk AI';
@@ -285,7 +286,7 @@ function messageText(type, text) {
   return Object.hasOwn(t.labels, label ?? '') ? [t.labels[label], rest].filter(Boolean).join(' : ') : text;
 }
 
-const listPath = (before) => `/conversations?filter=${filter}&q=${encodeURIComponent(search)}${labelFilter ? `&label=${labelFilter}` : ''}${before ? `&before=${encodeURIComponent(before)}` : ''}`;
+const listPath = (before) => `/conversations?filter=${filter}&q=${encodeURIComponent(search)}${labelFilter ? `&label=${labelFilter}` : ''}${numberFilter ? `&number=${encodeURIComponent(numberFilter)}` : ''}${before ? `&before=${encodeURIComponent(before)}` : ''}`;
 
 /** First letter of the customer's name; "#" when only a number is known. */
 function avatar(name) {
@@ -313,8 +314,10 @@ function renderList() {
     if (c.needs_person) button.append(el('span', 'tag alert', t.tagNeeds));
     else if (c.with_staff) button.append(el('span', 'tag', c.taken_over_by || t.tagStaff));
     const labels = labelsOf(c);
-    if (labels.length) {
+    const via = numberOf(c.number_id);
+    if (labels.length || via) {
       const chips = el('span', 'chips');
+      if (via) chips.append(el('span', 'chip number', via));
       chips.append(...labels.map((l) => el('span', `chip ${l.color}`, l.name)));
       button.append(chips);
     }
@@ -485,6 +488,11 @@ function mediaNode(m) {
 }
 
 // ---------------------------------------------------------------- labels, notes, assignment
+/** Name of the client's number, or '' when there is nothing to tell apart: a single number, or an old message. */
+function numberOf(id) {
+  const n = setup.numbers.length > 1 && setup.numbers.find((x) => x.phone_number_id === id);
+  return n ? n.label || n.display_phone_number : '';
+}
 const labelsOf = (c) => setup.labels.filter((l) => c.label_ids.includes(l.id));
 
 async function loadSetup() {
@@ -497,7 +505,13 @@ function renderSetup() {
   $('label-filter').setAttribute('aria-label', t.labelsTitle);
   $('label-filter').replaceChildren(new Option(t.allLabels, ''), ...setup.labels.map((l) => new Option(l.name, l.id)));
   $('label-filter').value = labelFilter;
+  if (!setup.numbers.some((n) => n.phone_number_id === numberFilter)) numberFilter = '';
+  $('number-filter').hidden = setup.numbers.length < 2;
+  $('number-filter').setAttribute('aria-label', t.connectWhatsApp);
+  $('number-filter').replaceChildren(new Option(t.allNumbers, ''), ...setup.numbers.map((n) => new Option([n.label, n.display_phone_number].filter(Boolean).join(' · '), n.phone_number_id)));
+  $('number-filter').value = numberFilter;
 }
+$('number-filter').addEventListener('change', () => { numberFilter = $('number-filter').value; reloadList(); });
 $('label-filter').addEventListener('change', () => { labelFilter = $('label-filter').value; reloadList(); });
 
 /** Runs a change on the open conversation, then shows its new state. */
@@ -598,10 +612,10 @@ function renderThread(toEnd = false) {
   $('text').placeholder = attachedFile ? t.caption : t.write;
   $('composer').querySelector('.primary').disabled = blocked || busySending;
   $('composer-note').textContent = !c.can_reply ? t.windowClosed : !c.has_number ? t.noNumber
-    : [c.with_staff ? null : t.replyPauses, t.until(fmt(c.window_ends_at, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }))].filter(Boolean).join(' ');
+    : [numberOf(c.number_id) && t.answersFrom(numberOf(c.number_id)), c.with_staff ? null : t.replyPauses, t.until(fmt(c.window_ends_at, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }))].filter(Boolean).join(' ');
 
   const all = [...older, ...thread.messages];
-  const key = JSON.stringify([lang, openId, olderMore, all]);
+  const key = JSON.stringify([lang, openId, olderMore, all, setup.numbers]);
   if (key === renderedKey) return; // nothing new: leave the scroll position and any text selection alone
   renderedKey = key;
   const box = $('messages');
@@ -614,10 +628,15 @@ function renderThread(toEnd = false) {
     nodes.push(button);
   }
   let lastDay = '';
+  let lastNumber = '';
   for (const m of all) {
     const d = day(m.created_at);
     if (d !== lastDay) nodes.push(el('div', 'day', d));
     lastDay = d;
+    // Said once, then again each time the conversation moves to another of the client's numbers.
+    const via = numberOf(m.number_id);
+    if (via && via !== lastNumber) nodes.push(el('div', 'day', t.viaNumber(via)));
+    lastNumber = via || lastNumber;
     nodes.push(renderMessage(m));
   }
   const fromEnd = box.scrollHeight - box.scrollTop;

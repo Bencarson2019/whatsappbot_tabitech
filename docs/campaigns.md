@@ -41,7 +41,7 @@ A campaign only goes to contacts marked **accepts offers**. Writing to the busin
    sent again.
 4. Temporary refusals are tried again, up to 5 times. A number that cannot receive is a failure for that person only.
 5. Problems that concern everyone **pause** the campaign: card refused (131042), template paused or refused (1320xx),
-   account limited by WhatsApp (131048, 131031, 368, 131064), access lost (190). After **Resume**, people refused for one of
+   account limited by WhatsApp (131048, 131031, 368, 131064), access lost (190), sending number switched off. After **Resume**, people refused for one of
    these reasons get the message.
 
 Campaign messages appear in each customer's conversation, but do not move it to the top of the inbox until the customer

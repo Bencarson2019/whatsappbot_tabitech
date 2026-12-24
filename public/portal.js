@@ -43,3 +43,34 @@ document.getElementById('invite').addEventListener('click', async () => {
     tok.value = '';
   }
 });
+
+// Numbers connected by hand. A number that is switched off no longer receives or sends anything; its history stays.
+async function numbers(method, suffix, body) {
+  statusEl.textContent = 'Working...';
+  out.textContent = '';
+  try {
+    const res = await fetch(`/api/admin/tenants/${encodeURIComponent(tid.value.trim())}/phone-numbers${suffix}`, {
+      method,
+      headers: { Authorization: `Bearer ${tok.value}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body && JSON.stringify(body)
+    });
+    const answer = await res.json().catch(() => ({}));
+    statusEl.textContent = res.ok ? 'Done.' : `Failed (HTTP ${res.status}): ${answer.error ?? ''}`;
+    out.textContent = JSON.stringify(answer, null, 2);
+  } catch (err) {
+    statusEl.textContent = `Request failed: ${err.message}`;
+  } finally {
+    tok.value = '';
+  }
+}
+const numberId = () => document.getElementById('number-id').value.trim();
+const turn = (on) => {
+  if (!numberId()) { statusEl.textContent = 'Enter the phone_number_id.'; return; }
+  numbers('PATCH', `/${encodeURIComponent(numberId())}`, { is_active: on });
+};
+document.getElementById('number-list').addEventListener('click', () => numbers('GET', ''));
+document.getElementById('number-add').addEventListener('click', () => numbers('POST', '', {
+  phone_number_id: numberId(), display_phone_number: document.getElementById('number-display').value, label: document.getElementById('number-label').value
+}));
+document.getElementById('number-off').addEventListener('click', () => turn(false));
+document.getElementById('number-on').addEventListener('click', () => turn(true));

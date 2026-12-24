@@ -74,7 +74,7 @@ the owner sends from the phone, or both would answer the same customer.
 
 Refused, with a message to contact Tabitech: a number another client already uses, a number you switched off
 (`is_active = FALSE`), and a number in a different WhatsApp account from the client's current one (one token serves all of a
-client's numbers).
+client's numbers). Also refused: a number more than the plan includes (`docs/several-numbers.md`).
 
 ## How it is protected
 
@@ -93,6 +93,7 @@ client's numbers).
 | `GET /whatsapp` | Numbers with their state at Meta, and the public ids the signup window needs |
 | `POST /whatsapp/connect` | `{ code, waba_id, phone_number_id }`: token, checks, save, webhooks, registration |
 | `POST /whatsapp/finish` | `{ phone_number_id, pin? }`: repeats webhooks and registration |
+| `POST /whatsapp/number` | `{ phone_number_id, label, main }`: names a number, or makes it the main one |
 
 Meta's pages: [Embedded Signup](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/implementation/),
 [Tech Provider](https://developers.facebook.com/documentation/business-messaging/whatsapp/solution-providers/get-started-for-tech-providers),

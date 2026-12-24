@@ -219,17 +219,22 @@ export function matchFlow(flows, { text, replyId, last, isFirst, contact: known 
   return flow ? go(flow, flow.steps[0].id) : null;
 }
 
-/** Runs the flows for a message just stored, and keeps answers and labels. Runs on a client already in tenant context. */
+/**
+ * Runs the flows for a message just stored, and keeps answers and labels. Runs on a client already in tenant context.
+ * Each of the client's numbers is its own exchange: a menu sent from one is not answered by a message to another, and
+ * "first message" means the first one to this number. A flow made for this number goes before one for all numbers.
+ */
 export async function findFlowSteps(client, tenantId, contactId, messageId, evt) {
-  const { rows: flows } = await client.query('SELECT id, keywords, match_anywhere, on_first_message, steps FROM wa_flows WHERE tenant_id = $1::uuid AND is_active ORDER BY created_at, id', [tenantId]);
+  const { rows: flows } = await client.query('SELECT id, keywords, match_anywhere, on_first_message, steps FROM wa_flows WHERE tenant_id = $1::uuid AND is_active AND (phone_number_id IS NULL OR phone_number_id = $2) ORDER BY phone_number_id IS NULL, created_at, id', [tenantId, evt.phoneNumberId]);
   if (!flows.length) return null;
   const { rows: [now] } = await client.query(
     `SELECT c.profile_name AS name, c.custom_fields AS fields, before.metadata, before.created_at,
             ARRAY(SELECT l.label_id FROM wa_contact_labels l WHERE l.contact_id = c.id AND l.tenant_id = c.tenant_id) AS labels
      FROM wa_contacts c LEFT JOIN LATERAL (
        SELECT m.metadata, m.created_at FROM wa_messages m WHERE m.tenant_id = c.tenant_id AND m.contact_id = c.id AND m.id <> $3
+         AND (m.phone_number_id IS NULL OR m.phone_number_id = $4)
        ORDER BY m.created_at DESC, m.id DESC LIMIT 1) before ON TRUE
-     WHERE c.tenant_id = $1::uuid AND c.id = $2::uuid`, [tenantId, contactId, messageId]
+     WHERE c.tenant_id = $1::uuid AND c.id = $2::uuid`, [tenantId, contactId, messageId, evt.phoneNumberId]
   );
   const wanted = flows.flatMap((f) => f.steps.map((s) => s.form_id)).filter(Boolean);
   const forms = wanted.length ? (await client.query(

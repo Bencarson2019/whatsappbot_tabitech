@@ -101,6 +101,9 @@ function sureButton(text, onClick) {
   return node;
 }
 
+/** How a WhatsApp number of the client is shown in a list: its name, if it has one, and the number. */
+const numberName = (n) => [n.label, n.display_phone_number || n.phone_number_id].filter(Boolean).join(' · ');
+
 const number = (n) => new Intl.NumberFormat(lang === 'en' ? 'en-GB' : 'fr-FR').format(n);
 const when = (d) => new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : 'fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(new Date(d));
 const options = (select, list) => {

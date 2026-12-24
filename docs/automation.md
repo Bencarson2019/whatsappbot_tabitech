@@ -6,6 +6,7 @@ Owners and managers set these up on `/automation`, in French or English. Needs `
 
 1. **The client's chatbot**, when the message belongs to it: a tapped button, the answer to a question, a choice typed by name or
    number, or one of its words. It is optional and uses no AI reply from the client's quota.
+   A client with several numbers can make a chatbot for one of them only (`docs/several-numbers.md`).
 2. **The AI**, for everything else. It needs no keywords. It uses the client's instructions and, when they fit the
    question, passages from the client's documents.
 3. **A person**, when a menu choice says so, when the AI hands over, or when staff take over in the inbox.

@@ -20,7 +20,7 @@ const T = {
     reason: {
       staff: 'Mise en pause par votre équipe.', card: 'Meta ne peut pas débiter votre carte. Vérifiez-la dans WhatsApp Manager, puis reprenez : les personnes concernées recevront le message.',
       template: 'WhatsApp a suspendu ou refusé ce modèle. Vérifiez-le dans l’onglet Modèles.', restricted: "WhatsApp a limité votre compte, souvent à cause de signalements. Attendez et vérifiez WhatsApp Manager avant de reprendre.",
-      access: "L'accès à votre compte WhatsApp ne fonctionne plus. Contactez Tabitech."
+      access: "L'accès à votre compte WhatsApp ne fonctionne plus. Contactez Tabitech.", number: "Le numéro d'envoi a été désactivé. Créez une nouvelle campagne avec un autre numéro, ou contactez Tabitech."
     },
     counts: { waiting: 'en attente', sent: 'envoyés', delivered: 'reçus', read: 'lus', replied: 'ont répondu', refused: 'ont refusé vos offres', failed: 'échecs', unknown: 'non confirmés', skipped: 'non envoyés (sans accord)' },
     capped: (n) => `${n} échec(s) : la personne avait déjà reçu beaucoup d'offres d'autres entreprises. WhatsApp ne facture pas ces messages.`,
@@ -64,7 +64,7 @@ const T = {
     reason: {
       staff: 'Paused by your team.', card: 'Meta cannot charge your card. Check it in WhatsApp Manager, then resume: the people affected will get the message.',
       template: 'WhatsApp paused or refused this template. Check it in the Templates tab.', restricted: 'WhatsApp has limited your account, often because of reports. Wait and check WhatsApp Manager before resuming.',
-      access: 'Access to your WhatsApp account no longer works. Contact Tabitech.'
+      access: 'Access to your WhatsApp account no longer works. Contact Tabitech.', number: 'The number it is sent from was switched off. Create a new campaign with another number, or contact Tabitech.'
     },
     counts: { waiting: 'waiting', sent: 'sent', delivered: 'delivered', read: 'read', replied: 'replied', refused: 'refused your offers', failed: 'failed', unknown: 'not confirmed', skipped: 'not sent (no consent)' },
     capped: (n) => `${n} failure(s): the person had already received many offers from other businesses. WhatsApp does not charge for these.`,
@@ -166,7 +166,8 @@ function renderCampaigns() {
     const li = el('li', 'card');
     const head = el('div', 'row');
     head.append(el('strong', '', c.name), el('span', c.status === 'paused' ? 'tag alert' : 'tag', t.status[c.status]));
-    li.append(head, el('small', '', `${c.template_name} · ${when(c.scheduled_at)}`));
+    const from = data.numbers.length > 1 && data.numbers.find((n) => n.phone_number_id === c.phone_number_id);
+    li.append(head, el('small', '', [c.template_name, when(c.scheduled_at), from && numberName(from)].filter(Boolean).join(' · ')));
     if (c.pause_reason) li.append(el('p', 'banner', t.reason[c.pause_reason]));
     const bar = el('progress');
     bar.max = c.total || 1;
@@ -192,8 +193,8 @@ const chosen = () => usable().find((x) => x.id === form.elements.template_id.val
 function renderForm() {
   options(form.elements.template_id, [['', t.choose], ...usable().map((x) => [x.id, `${x.name} (${x.language})`])]);
   $('no-template').hidden = !templates || usable().length > 0;
-  options(form.elements.phone_number_id, data.numbers.map((n) => [n.phone_number_id, n.display_phone_number || n.phone_number_id]));
-  options($('link-form').elements.phone_number_id, data.numbers.map((n) => [n.phone_number_id, n.display_phone_number || n.phone_number_id]));
+  options(form.elements.phone_number_id, data.numbers.map((n) => [n.phone_number_id, numberName(n)]));
+  options($('link-form').elements.phone_number_id, data.numbers.map((n) => [n.phone_number_id, numberName(n)]));
   $('number-box').hidden = $('link-number-box').hidden = data.numbers.length < 2;
   $('include-box').hidden = $('exclude-box').hidden = !labels.length;
   for (const id of ['include', 'exclude']) {

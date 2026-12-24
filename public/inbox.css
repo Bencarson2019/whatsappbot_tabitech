@@ -117,6 +117,7 @@ button.chip { font-size: .875rem; padding: .2rem .7rem; }
 .chip.amber { color: #8f5b00; } .chip.red { color: #b3261e; } .chip.violet { color: #7a3fc0; }
 button.chip[aria-pressed="true"] { background: var(--accent-soft); font-weight: 600; box-shadow: 0 0 0 1px currentcolor; }
 .list .chips { grid-column: 2 / -1; }
+.chip.number { color: var(--accent); border-style: dashed; }
 #label-filter { margin-bottom: .6rem; }
 
 .state-row { display: flex; align-items: stretch; background: var(--accent-soft); }

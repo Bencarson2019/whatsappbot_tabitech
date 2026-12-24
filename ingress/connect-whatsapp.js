@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import express from 'express';
 import { createRateLimiter } from './lib/security.js';
+import { MAX_NUMBER_NAME, findNumber, isNumberLimit, readNumbers } from './lib/numbers.js';
 import { assertMetaUrl, encryptToken, tokenFingerprint } from './lib/wa-tokens.js';
 
 const ID_RE = /^[0-9]{1,32}$/;
@@ -25,6 +26,7 @@ const REGISTER_PROBLEMS = { 133005: 'needs_pin', 133006: 'not_verified', 133008:
  *   GET  /whatsapp          the client's numbers and whether each one really works at Meta
  *   POST /whatsapp/connect  { code, waba_id, phone_number_id } from Meta's window
  *   POST /whatsapp/finish   { phone_number_id, pin? } repeats the last steps for a number already saved
+ *   POST /whatsapp/number   { phone_number_id, label, main } names a number, or makes it the main one
  * Called by registerInboxRoutes with its own helpers: the client always comes from the session. The ids in the request
  * are only believed when the token Meta gives us for the code can open them.
  * signup: { appId, appSecret, configId }, or null when connecting in a few clicks is off (status still works).
@@ -61,7 +63,8 @@ export function registerConnectRoutes(router, { owner, handle, inTenant, audit }
   });
 
   const account = (req) => inTenant(req, async (client) => ({
-    numbers: (await client.query('SELECT * FROM current_tenant_phone_numbers()')).rows,
+    numbers: await readNumbers(client),
+    max: (await client.query('SELECT wa_number_limit(plan_code) AS max FROM tenants WHERE id = $1::uuid', [req.staff.tenant_id])).rows[0].max,
     credentials: (await client.query(
       'SELECT waba_id, token_expires_at FROM tenant_wa_credentials WHERE tenant_id = $1::uuid', [req.staff.tenant_id]
     )).rows[0] ?? null
@@ -88,7 +91,7 @@ export function registerConnectRoutes(router, { owner, handle, inTenant, audit }
   }
 
   router.get('/whatsapp', ...owner, statusLimiter, handle(async (req, res) => {
-    const { numbers, credentials } = await account(req);
+    const { numbers, max, credentials } = await account(req);
     const wabaId = credentials?.waba_id;
     let token = null;
     let subscribed = null; // null = could not be checked
@@ -106,7 +109,7 @@ export function registerConnectRoutes(router, { owner, handle, inTenant, audit }
       }
     }
     const list = await Promise.all(numbers.map(async (n) => {
-      const answer = (state) => ({ phone_number_id: n.phone_number_id, display_phone_number: n.display_phone_number, state });
+      const answer = (state) => ({ phone_number_id: n.phone_number_id, display_phone_number: n.display_phone_number, label: n.label, is_main: n.is_main, state });
       if (!wabaId) return answer('managed'); // set up by Tabitech without an account id: nothing to check here
       if (lost) return answer('lost');
       try {
@@ -117,7 +120,7 @@ export function registerConnectRoutes(router, { owner, handle, inTenant, audit }
       }
     }));
     res.json({
-      numbers: list, token_expires_at: credentials?.token_expires_at ?? null,
+      numbers: list, max_numbers: max, token_expires_at: credentials?.token_expires_at ?? null,
       signup: signup ? { app_id: signup.appId, config_id: signup.configId, version: graphVersion } : null
     });
   }));
@@ -143,7 +146,7 @@ export function registerConnectRoutes(router, { owner, handle, inTenant, audit }
       'SELECT connect_current_tenant_whatsapp($1, $2, $3, $4::text[], $5, $6, $7, $8, $9, $10::timestamptz) AS result',
       [String(wabaId), String(phoneNumberId), String(number.display_phone_number || phoneNumberId).slice(0, 32), inAccount.map((n) => String(n.id)),
         enc.keyId, enc.iv, enc.ciphertext, enc.authTag, tokenFingerprint(token), expiresAt]
-    )).rows[0].result);
+    )).rows[0].result).catch((err) => { if (isNumberLimit(err)) return 'number_limit'; throw err; });
     if (saved !== 'saved') {
       audit('whatsapp_connect_refused', req, { phone_number_id: String(phoneNumberId), reason: saved });
       return res.status(409).json({ error: saved });
@@ -165,9 +168,20 @@ export function registerConnectRoutes(router, { owner, handle, inTenant, audit }
     const { phone_number_id: phoneNumberId, pin } = req.body ?? {};
     if (typeof phoneNumberId !== 'string' || (pin != null && !PIN_RE.test(String(pin)))) return res.status(400).json({ error: 'bad_request' });
     const { numbers, credentials } = await account(req);
-    if (!credentials?.waba_id || !numbers.some((n) => n.phone_number_id === phoneNumberId)) return res.status(404).json({ error: 'not_found' });
+    if (!credentials?.waba_id || !findNumber(numbers, phoneNumberId)) return res.status(404).json({ error: 'not_found' });
     const state = await finish(await getToken(req.staff.tenant_id), credentials.waba_id, phoneNumberId, pin == null ? undefined : String(pin));
     audit('whatsapp_finish', req, { phone_number_id: phoneNumberId, state });
     return res.json({ phone_number_id: phoneNumberId, state });
+  }));
+
+  router.post('/whatsapp/number', ...owner, json, handle(async (req, res) => {
+    const { phone_number_id: phoneNumberId, label = '', main = false } = req.body ?? {};
+    if (typeof phoneNumberId !== 'string' || typeof label !== 'string' || label.trim().length > MAX_NUMBER_NAME || typeof main !== 'boolean') {
+      return res.status(400).json({ error: 'bad_request' });
+    }
+    const { rows: [row] } = await inTenant(req, (client) => client.query('SELECT update_current_tenant_number($1, $2, $3) AS found', [phoneNumberId, label, main]));
+    if (!row.found) return res.status(404).json({ error: 'not_found' });
+    audit('whatsapp_number_changed', req, { phone_number_id: phoneNumberId, main });
+    return res.json({ ok: true });
   }));
 }

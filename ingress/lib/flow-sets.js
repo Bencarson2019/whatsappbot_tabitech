@@ -78,8 +78,8 @@ export function flowSet(type) {
   });
 }
 
-export const insertFlow = (client, tenantId, f, active) => client.query(
-  `INSERT INTO wa_flows (tenant_id, name, keywords, match_anywhere, on_first_message, steps, is_active)
-   VALUES ($1::uuid, $2, $3::text[], $4, $5, $6::jsonb, $7) RETURNING id`,
-  [tenantId, f.name, f.keywords, f.match_anywhere, f.on_first_message, JSON.stringify(f.steps), active]
+export const insertFlow = (client, tenantId, f, active, phoneNumberId = null) => client.query(
+  `INSERT INTO wa_flows (tenant_id, name, keywords, match_anywhere, on_first_message, steps, is_active, phone_number_id)
+   VALUES ($1::uuid, $2, $3::text[], $4, $5, $6::jsonb, $7, $8) RETURNING id`,
+  [tenantId, f.name, f.keywords, f.match_anywhere, f.on_first_message, JSON.stringify(f.steps), active, phoneNumberId]
 );

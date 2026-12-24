@@ -1,6 +1,7 @@
 // Orders from a WhatsApp catalogue and the messages about them. Customers write French or English, so both are said.
 import { decryptToken } from './wa-tokens.js';
 import { createTranzakClient } from '../billing-prepaid.js';
+import { findNumber, readNumbers } from './numbers.js';
 import { withTenant } from './security.js';
 
 export const SECRET_PURPOSE = 'tenant_tranzak_key';
@@ -128,21 +129,25 @@ export function createPayments({ pool, keyRing = null, publicBaseUrl = null, bas
  * of theirs. Returns false when it was paid already or does not exist.
  */
 export async function markPaid({ pool, sendWhatsAppMessage }, tenantId, orderId) {
-  const order = await withTenant(pool, tenantId, async (client) => (await client.query(
-    `UPDATE wa_orders o SET status = 'paid', paid_at = NOW(), next_check_at = NULL FROM wa_contacts c
-     WHERE o.tenant_id = $1::uuid AND o.id = $2::uuid AND o.status <> 'paid' AND c.id = o.contact_id AND c.tenant_id = o.tenant_id
-     RETURNING o.number, o.amount, o.currency, o.contact_id, c.wa_id, c.wa_user_id, c.last_phone_number_id,
-               COALESCE(c.last_user_msg_at > NOW() - INTERVAL '23 hours 55 minutes', FALSE) AS window_open`, [tenantId, orderId]
-  )).rows[0]);
+  const order = await withTenant(pool, tenantId, async (client) => {
+    const paid = (await client.query(
+      `UPDATE wa_orders o SET status = 'paid', paid_at = NOW(), next_check_at = NULL FROM wa_contacts c
+       WHERE o.tenant_id = $1::uuid AND o.id = $2::uuid AND o.status <> 'paid' AND c.id = o.contact_id AND c.tenant_id = o.tenant_id
+       RETURNING o.number, o.amount, o.currency, o.contact_id, c.wa_id, c.wa_user_id, c.last_phone_number_id,
+                 COALESCE(c.last_user_msg_at > NOW() - INTERVAL '23 hours 55 minutes', FALSE) AS window_open`, [tenantId, orderId]
+    )).rows[0];
+    // The 24 hours only count on the number the customer wrote to, so no other one can thank them.
+    return paid && { ...paid, from: findNumber(await readNumbers(client), paid.last_phone_number_id)?.phone_number_id };
+  });
   if (!order) return false;
-  if (!order.window_open || !order.last_phone_number_id) return true;
+  if (!order.window_open || !order.from) return true;
   const text = paidText(order);
   try {
-    const wamid = await sendWhatsAppMessage(tenantId, order.last_phone_number_id, { waId: order.wa_id, userId: order.wa_user_id },
+    const wamid = await sendWhatsAppMessage(tenantId, order.from, { waId: order.wa_id, userId: order.wa_user_id },
       { type: 'text', text: { preview_url: false, body: text } });
     await withTenant(pool, tenantId, (client) => client.query(
-      `INSERT INTO wa_messages (tenant_id, contact_id, wa_message_id, role, content, sender_type, delivery_status)
-       VALUES ($1::uuid, $2::uuid, $3, 'assistant', $4, 'bot', 'sent')`, [tenantId, order.contact_id, wamid, text]
+      `INSERT INTO wa_messages (tenant_id, contact_id, wa_message_id, role, content, sender_type, delivery_status, phone_number_id)
+       VALUES ($1::uuid, $2::uuid, $3, 'assistant', $4, 'bot', 'sent', $5)`, [tenantId, order.contact_id, wamid, text, order.from]
     ));
   } catch (err) {
     console.error('payment thanks not sent', { tenantId, orderId, error: err.message });

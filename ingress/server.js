@@ -19,6 +19,7 @@ import { createCampaignSender } from './campaign-sender.js';
 import { createPaymentRunner, createPayments } from './lib/orders.js';
 import { registerInboxRoutes, registerInboxAdminRoutes } from './inbox.js';
 import { createMailerFromEnv } from './lib/mailer.js';
+import { registerNumberAdminRoutes } from './numbers-admin.js';
 import { registerPortalRoutes } from './portal.js';
 import { registerWhatsAppTokenRoutes } from './whatsapp-tokens-admin.js';
 import { createTokenResolver, parseKeyRing } from './lib/wa-tokens.js';
@@ -259,6 +260,7 @@ if (ADMIN_API_TOKEN) {
   if (ADMIN_DATABASE_URL) {
     const adminPool = createPool('admin', ADMIN_DATABASE_URL);
     registerOnboardingRoute(app, adminPool, { limiter: adminLimiter });
+    registerNumberAdminRoutes(app, adminPool, { getToken, graphVersion: GRAPH_API_VERSION, limiter: adminLimiter });
     registerWhatsAppTokenRoutes(app, adminPool, {
       keyRing: tokenKeyRing, tokenResolver, graphVersion: GRAPH_API_VERSION, limiter: adminLimiter
     });
