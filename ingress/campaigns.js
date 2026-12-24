@@ -2,7 +2,7 @@ import express from 'express';
 import qrcode from 'qrcode-generator';
 import { saveImage } from './lib/images.js';
 import { inspectUpload, serveFile } from './lib/inbox-files.js';
-import { assertMetaUrl } from './lib/wa-tokens.js';
+import { MetaError, createGraph, metaHandler } from './lib/graph.js';
 import { UUID_RE, createRateLimiter } from './lib/security.js';
 import { setConsent } from './lib/consent.js';
 import { normalizePhone, readContacts } from './lib/contacts-csv.js';
@@ -16,15 +16,6 @@ const clean = (v, max) => {
   return text && text.length <= max ? text : null;
 };
 const uuids = (v) => (Array.isArray(v) && v.length <= 50 && v.every((id) => UUID_RE.test(String(id))) ? v : null);
-
-/** Meta's answer to a question about templates, with its own explanation of a refusal. */
-class MetaError extends Error {
-  constructor(status, err) {
-    super(err?.error_user_msg || err?.error_data?.details || err?.message || `Meta returned ${status}`);
-    this.name = 'MetaError';
-    this.status = status;
-  }
-}
 
 const COUNTS = `count(*)::int AS total,
   count(*) FILTER (WHERE r.status IN ('pending', 'sending'))::int AS waiting,
@@ -44,14 +35,14 @@ const AUDIENCE = `c.tenant_id = $1::uuid AND c.marketing_status = 'opted_in' AND
   AND NOT EXISTS (
     SELECT 1 FROM wa_contact_labels l WHERE l.contact_id = c.id AND l.tenant_id = c.tenant_id AND l.label_id = ANY ($3::uuid[]))`;
 
-/** Whether this client may send campaigns and templates, and why not. Runs on a client already in tenant context. */
-export async function readAccount(client, tenantId, plans) {
+/** Whether this client may use its own WhatsApp account, on one of `plans` when given, and why not. Runs on a client already in tenant context. */
+export async function readAccount(client, tenantId, plans = null) {
   const row = (await client.query(
     `SELECT t.plan_code, t.subscription_status, w.waba_id FROM tenants t
      LEFT JOIN tenant_wa_credentials w ON w.tenant_id = t.id WHERE t.id = $1::uuid`, [tenantId]
   )).rows[0];
   const numbers = (await client.query('SELECT * FROM current_tenant_phone_numbers()')).rows;
-  const blocked = !plans.includes(row?.plan_code) ? 'plan' : !['trialing', 'active'].includes(row.subscription_status) ? 'unpaid'
+  const blocked = plans && !plans.includes(row?.plan_code) ? 'plan' : !['trialing', 'active'].includes(row?.subscription_status) ? 'unpaid'
     : !row.waba_id || !numbers.length ? 'no_account' : null;
   return { wabaId: row?.waba_id, numbers, blocked };
 }
@@ -69,27 +60,8 @@ export function registerCampaignRoutes(router, { staff, managers, idParam, handl
   const metaLimiter = createRateLimiter({ windowMs: 60_000, max: 20, name: 'campaign-meta', keyFn: (req) => req.staff.tenant_id });
   const testLimiter = createRateLimiter({ windowMs: 60 * 60_000, max: 10, name: 'campaign-test', keyFn: (req) => req.staff.tenant_id });
 
-  async function graph(tenantId, path, { method = 'GET', body, file } = {}) {
-    const res = await fetchImpl(assertMetaUrl(`https://graph.facebook.com/${graphVersion}/${path}`), {
-      method, redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
-      headers: { Authorization: `Bearer ${await getToken(tenantId)}`, ...(file ? { file_offset: '0' } : body ? { 'Content-Type': 'application/json' } : {}) },
-      body: file ?? (body ? JSON.stringify(body) : undefined)
-    });
-    const data = await res.json().catch(() => null);
-    if (!res.ok) throw new MetaError(res.status, data?.error);
-    return data;
-  }
-
-  /** Answers a problem at Meta in place of the generic 500. */
-  const withMeta = (fn) => handle(async (req, res) => {
-    try {
-      return await fn(req, res);
-    } catch (err) {
-      if (!['MetaError', 'TokenError', 'TimeoutError'].includes(err.name) && !(err instanceof TypeError && err.cause)) throw err;
-      console.error('meta request failed', { tenantId: req.staff.tenant_id, error: err.message });
-      return res.status(502).json({ error: 'meta', detail: err.name === 'MetaError' ? String(err.message).slice(0, 400) : null });
-    }
-  });
+  const graph = createGraph({ getToken, graphVersion, fetchImpl, timeoutMs });
+  const withMeta = metaHandler(handle);
 
   const account = (client, tenantId) => readAccount(client, tenantId, plans);
   // For everything that touches Meta: the client must have its own account, a plan with campaigns, and be paid up.

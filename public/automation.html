@@ -24,6 +24,7 @@
       <div id="tabs" class="filters" role="group">
         <button type="button" data-tab="documents" aria-pressed="true" data-t="documents"></button>
         <button type="button" data-tab="flows" aria-pressed="false" data-t="flows"></button>
+        <button type="button" data-tab="forms" aria-pressed="false" data-t="forms"></button>
         <button type="button" data-tab="followups" aria-pressed="false" data-t="followups"></button>
         <button type="button" data-tab="settings" aria-pressed="false" data-t="settings"></button>
       </div>
@@ -54,6 +55,24 @@
         </form>
         <p><a class="primary button" href="/builder" data-t="newFlow"></a></p>
         <ul id="flow-list" class="cards"></ul>
+      </section>
+
+      <section id="forms" hidden>
+        <p id="forms-blocked" class="banner" hidden></p>
+        <p class="hint" data-t="formsHelp"></p>
+        <button id="new-form" class="primary" type="button" data-t="newForm"></button>
+        <form id="form-editor" class="card" hidden>
+          <label><span data-t="formName"></span><input name="name" maxlength="30" required/></label>
+          <label><span data-t="formLanguage"></span><select name="language"><option value="fr">Français</option><option value="en">English</option></select></label>
+          <label><span data-t="formIntro"></span><textarea name="intro" rows="2" maxlength="1024" required></textarea></label>
+          <label><span data-t="formButton"></span><input name="button" maxlength="20" required/></label>
+          <div id="question-list"></div>
+          <button id="add-question" type="button" data-t="addQuestion"></button>
+          <label><span data-t="formThanks"></span><textarea name="thanks" rows="2" maxlength="1024" required></textarea></label>
+          <p class="hint" data-t="formFinal"></p>
+          <p><button class="primary" type="submit" data-t="publishForm"></button> <button id="close-form" class="link" type="button" data-t="close"></button></p>
+        </form>
+        <ul id="forms-list" class="cards"></ul>
       </section>
 
       <section id="followups" hidden>

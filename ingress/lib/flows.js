@@ -1,4 +1,5 @@
 import { consentIntent } from './consent.js';
+import { formMessage, formText } from './forms.js';
 import { foldPhrase } from './words.js';
 
 export const MAX_STEPS = 40;
@@ -34,6 +35,7 @@ function cleanRule(r) {
  * Steps, the first one being the start (`next`, `yes` and `no` are a step id, 'staff' or 'ai'):
  *   message   { text, options: [{ title, next }] } or { text, options: [], next? }; without next, the AI answers what follows
  *   question  { type: 'question', text, save_as, next }; the customer's answer is kept on the contact under save_as
+ *   form      { type: 'form', form_id, next }; sends one of the client's forms, and goes on once it is filled in
  *   condition { type: 'condition', rule, yes, no }; sends nothing
  */
 export function cleanFlow(input) {
@@ -58,6 +60,11 @@ export function cleanFlow(input) {
       out.push({ ...base, type: 'condition', rule, yes: s.yes, no: s.no });
       continue;
     }
+    if (s.type === 'form') {
+      if (!UUID_RE.test(s.form_id) || !known(s.next)) return bad;
+      out.push({ ...base, type: 'form', form_id: s.form_id, next: s.next, ...(UUID_RE.test(s.label_id) ? { label_id: s.label_id } : {}) });
+      continue;
+    }
     const text = clean(s.text, MAX_TEXT);
     if (!text) return bad;
     Object.assign(base, { text }, UUID_RE.test(s.label_id) ? { label_id: s.label_id } : {});
@@ -76,7 +83,7 @@ export function cleanFlow(input) {
   return tooLong(out) ?? { name, keywords, match_anywhere: input.match_anywhere === true, on_first_message: input.on_first_message === true, steps: out };
 }
 
-const waits = (s) => s.type === 'question' || s.options?.length > 0;
+const waits = (s) => s.type === 'question' || s.type === 'form' || s.options?.length > 0;
 
 /** Refuses a flow that would send too many messages in a row, or go round in circles, without the customer writing. */
 function tooLong(steps) {
@@ -98,8 +105,9 @@ function tooLong(steps) {
   return step ? { error: 'flow_too_long', step: step.id } : null;
 }
 
-/** The WhatsApp message for a step: plain text, up to 3 buttons, or a list. */
+/** The WhatsApp message for a step: plain text, up to 3 buttons, a list, or a form. */
 export function stepMessage(flowId, step) {
+  if (step.form) return formMessage(step.form, { text: step.text, from: { flowId, step: step.id } });
   const options = step.options ?? [];
   const reply = (o, i) => ({ id: `flow:${flowId}:${step.id}:${i}`, title: o.title });
   if (!options.length) return { type: 'text', text: { preview_url: false, body: step.text } };
@@ -115,7 +123,7 @@ export function stepMessage(flowId, step) {
 }
 
 /** What staff and the AI see of a step in the conversation. */
-export const stepText = (step) => [step.text, (step.options ?? []).map((o) => `• ${o.title}`).join('\n')].filter(Boolean).join('\n\n');
+export const stepText = (step) => (step.form ? formText(step.form, step.text) : [step.text, (step.options ?? []).map((o) => `• ${o.title}`).join('\n')].filter(Boolean).join('\n\n'));
 
 const fieldOf = (contact, name) => (Object.hasOwn(contact.fields, name) ? String(contact.fields[name]) : '');
 
@@ -139,7 +147,7 @@ function holds(rule, contact, now) {
 const asWords = (folded) => ` ${folded.replace(/[^\p{L}\p{N}']+/gu, ' ').trim()} `;
 
 /** Follows the flow from `next` until the customer has to write, a person takes over, or it ends. */
-function run(flow, next, contact, now, save) {
+function run(flow, next, { contact, now, forms }, save) {
   const steps = [];
   const labels = [];
   let at = next;
@@ -147,8 +155,10 @@ function run(flow, next, contact, now, save) {
     const step = flow.steps.find((s) => s.id === at);
     if (!step) break;
     if (step.type === 'condition') { at = holds(step.rule, contact, now) ? step.yes : step.no; continue; }
+    const form = step.type === 'form' ? forms.find((f) => f.id === step.form_id) : null;
+    if (step.type === 'form' && !form) { at = step.next; continue; } // deleted or switched off since
     if (steps.length === MAX_IN_A_ROW) { at = null; break; }
-    steps.push({ ...step, text: fill(step.text, contact) });
+    steps.push({ ...step, text: fill(step.text ?? form.intro, contact), ...(form ? { form } : {}) });
     if (step.label_id) { labels.push(step.label_id); contact.labels.push(step.label_id); }
     at = waits(step) ? null : step.next;
   }
@@ -156,14 +166,20 @@ function run(flow, next, contact, now, save) {
 }
 
 /**
- * What the flows do with a message, or null when it is for the AI alone. In order: a tapped button, the answer to a
+ * What the flows do with a message, or null when it is for the AI alone. In order: a form just filled in, a tapped button, the answer to a
  * question, an option typed by hand (its name or number), a keyword, the first message ever.
+ * after: { flow_id, step } of the form that was filled in. forms: the client's forms that may be sent.
  * last: { flow_id, flow_step, at } of the message just before. contact: { name, fields, labels }.
  * Returns { flowId, steps to send, labels to give, staff, save: { field, value } }; no steps and no staff = the AI answers.
  */
-export function matchFlow(flows, { text, replyId, last, isFirst, contact: known = {}, now = new Date() }) {
+export function matchFlow(flows, { text, replyId, last, isFirst, contact: known = {}, now = new Date(), after = null, forms = [] }) {
   const contact = { name: known.name, fields: { ...known.fields }, labels: [...(known.labels ?? [])] };
-  const go = (flow, next, save) => run(flow, next, contact, now, save);
+  const go = (flow, next, save) => run(flow, next, { contact, now, forms }, save);
+  if (after) {
+    const flow = flows.find((f) => f.id === after.flow_id);
+    const step = flow?.steps.find((s) => s.id === after.step);
+    return step?.type === 'form' ? go(flow, step.next) : null;
+  }
   const [, tappedFlow, tappedStep, index] = TAP_RE.exec(replyId ?? '') ?? [];
   if (tappedFlow) {
     const flow = flows.find((f) => f.id === tappedFlow);
@@ -206,7 +222,12 @@ export async function findFlowSteps(client, tenantId, contactId, messageId, evt)
        ORDER BY m.created_at DESC, m.id DESC LIMIT 1) before ON TRUE
      WHERE c.tenant_id = $1::uuid AND c.id = $2::uuid`, [tenantId, contactId, messageId]
   );
+  const wanted = flows.flatMap((f) => f.steps.map((s) => s.form_id)).filter(Boolean);
+  const forms = wanted.length ? (await client.query(
+    'SELECT id, name, intro, button, meta_flow_id FROM wa_forms WHERE tenant_id = $1::uuid AND id = ANY ($2::uuid[]) AND is_active', [tenantId, wanted]
+  )).rows : [];
   const found = matchFlow(flows, {
+    after: evt.after, forms,
     text: evt.textBody, replyId: evt.replyId, last: { ...now.metadata, at: now.created_at }, isFirst: !now.created_at, contact: now
   });
   if (found?.save) {

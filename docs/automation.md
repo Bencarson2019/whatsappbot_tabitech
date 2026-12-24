@@ -94,5 +94,5 @@ Caddy must let 10 MB documents through: see the `@files` block in DEPLOY.md.
 
 ## Next
 
-Agreed order: forms, catalogue and payment links. Wanted, without a date: pictures in the chatbot, showing which click-to-WhatsApp ad a
+Forms are in [forms.md](forms.md). Agreed order next: catalogue and payment links. Wanted, without a date: pictures in the chatbot, showing which click-to-WhatsApp ad a
 customer came from, and reminders for abandoned carts, which need a link to the client's online shop.

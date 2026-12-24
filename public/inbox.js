@@ -13,7 +13,7 @@ const T = {
     allLabels: 'Toutes les étiquettes', labelsTitle: 'Étiquettes', labelsHelp: 'Pour classer les clients, par exemple « VIP » ou « À relancer ». Supprimer une étiquette la retire de tous les clients.', color: 'Couleur', add: 'Ajouter',
     colors: { grey: 'Gris', green: 'Vert', blue: 'Bleu', amber: 'Orange', red: 'Rouge', violet: 'Violet' },
     quickTitle: 'Réponses rapides', quickHelp: 'Dans une conversation, tapez / puis le raccourci pour insérer la réponse.', shortcut: 'Raccourci (sans espace)', message: 'Message',
-    attach: 'Joindre une photo ou un document', removeFile: 'Retirer', caption: 'Légende (facultatif)…', openFile: 'Ouvrir le fichier', fileExpired: "Fichier supprimé par WhatsApp : il n'a pas été ouvert dans les 7 jours.", fileUnavailable: "Le fichier n'a pas pu être ouvert. Il est peut-être trop lourd (plus de 16 Mo).",
+    attach: 'Joindre une photo ou un document', sendForm: 'Envoyer un formulaire', removeFile: 'Retirer', caption: 'Légende (facultatif)…', openFile: 'Ouvrir le fichier', fileExpired: "Fichier supprimé par WhatsApp : il n'a pas été ouvert dans les 7 jours.", fileUnavailable: "Le fichier n'a pas pu être ouvert. Il est peut-être trop lourd (plus de 16 Mo).",
     team: 'Équipe', all: 'Toutes', needsPerson: 'À traiter', unread: 'Non lues', search: 'Rechercher un nom ou un numéro', more: 'Afficher plus',
     pickOne: 'Choisissez une conversation.', none: 'Aucune conversation ici.', send: 'Envoyer', close: 'Fermer', offline: 'Connexion perdue. Nouvel essai en cours…',
     takeOver: 'Prendre la main', handBack: 'Rendre au bot', botOn: 'Le bot répond à ce client.', needsYou: 'Ce client attend une personne. Le bot est en pause.',
@@ -27,7 +27,7 @@ const T = {
     sending: 'Envoi…', sent: 'Envoyé', delivered: 'Reçu', read: 'Lu', failed: "Échec de l'envoi", unknown: "Envoi non confirmé. Vérifiez avant d'envoyer à nouveau.",
     cardProblem: "Meta a refusé l'envoi : vérifiez la carte de paiement de votre compte WhatsApp Business.",
     voice: 'Note vocale', voiceFailed: "Note vocale : le texte n'a pas pu être extrait.",
-    labels: { photo: 'Photo', video: 'Vidéo', document: 'Document', sticker: 'Sticker', location: 'Position', 'contact card': 'Contact', order: 'Commande', 'unsupported message': 'Message non pris en charge' },
+    labels: { photo: 'Photo', video: 'Vidéo', document: 'Document', sticker: 'Sticker', location: 'Position', 'contact card': 'Contact', order: 'Commande', form: 'Formulaire', 'unsupported message': 'Message non pris en charge' },
     addPerson: 'Ajouter une personne', name: 'Nom', role: 'Rôle', createLink: "Créer le lien d'accès", copy: 'Copier', copied: 'Copié',
     inviteHelp: "Envoyez ce lien à cette personne uniquement. Il sert une seule fois et expire dans 3 jours.",
     roles: { owner: 'Propriétaire', manager: 'Responsable', agent: 'Agent' }, off: 'désactivé', pending: 'lien envoyé, pas encore utilisé', newLink: 'Nouveau lien', disable: 'Désactiver', enable: 'Réactiver',
@@ -49,7 +49,7 @@ const T = {
     allLabels: 'All labels', labelsTitle: 'Labels', labelsHelp: 'To sort customers, for example "VIP" or "Call back". Deleting a label removes it from every customer.', color: 'Colour', add: 'Add',
     colors: { grey: 'Grey', green: 'Green', blue: 'Blue', amber: 'Orange', red: 'Red', violet: 'Violet' },
     quickTitle: 'Quick replies', quickHelp: 'In a conversation, type / and the shortcut to insert the reply.', shortcut: 'Shortcut (no spaces)', message: 'Message',
-    attach: 'Attach a photo or document', removeFile: 'Remove', caption: 'Caption (optional)…', openFile: 'Open file', fileExpired: 'File deleted by WhatsApp: it was not opened within 7 days.', fileUnavailable: 'The file could not be opened. It may be too large (over 16 MB).',
+    attach: 'Attach a photo or document', sendForm: 'Send a form', removeFile: 'Remove', caption: 'Caption (optional)…', openFile: 'Open file', fileExpired: 'File deleted by WhatsApp: it was not opened within 7 days.', fileUnavailable: 'The file could not be opened. It may be too large (over 16 MB).',
     team: 'Team', all: 'All', needsPerson: 'Needs you', unread: 'Unread', search: 'Search a name or number', more: 'Show more',
     pickOne: 'Pick a conversation.', none: 'No conversations here.', send: 'Send', close: 'Close', offline: 'Connection lost. Trying again…',
     takeOver: 'Take over', handBack: 'Hand back to bot', botOn: 'The bot is answering this customer.', needsYou: 'This customer is waiting for a person. The bot is paused.',
@@ -63,7 +63,7 @@ const T = {
     sending: 'Sending…', sent: 'Sent', delivered: 'Delivered', read: 'Read', failed: 'Not sent', unknown: 'Not confirmed. Check before sending again.',
     cardProblem: 'Meta refused to send this: check the payment card on your WhatsApp Business account.',
     voice: 'Voice note', voiceFailed: 'Voice note could not be turned into text.',
-    labels: { photo: 'Photo', video: 'Video', document: 'Document', sticker: 'Sticker', location: 'Location', 'contact card': 'Contact card', order: 'Order', 'unsupported message': 'Unsupported message' },
+    labels: { photo: 'Photo', video: 'Video', document: 'Document', sticker: 'Sticker', location: 'Location', 'contact card': 'Contact card', order: 'Order', form: 'Form', 'unsupported message': 'Unsupported message' },
     addPerson: 'Add a person', name: 'Name', role: 'Role', createLink: 'Create access link', copy: 'Copy', copied: 'Copied',
     inviteHelp: 'Send this link to that person only. It works once and expires in 3 days.',
     roles: { owner: 'Owner', manager: 'Manager', agent: 'Agent' }, off: 'switched off', pending: 'link sent, not used yet', newLink: 'New link', disable: 'Switch off', enable: 'Switch on',
@@ -144,6 +144,8 @@ function applyLanguage() {
   $('consent-form').elements.detail.placeholder = t.consentHow;
   $('consent-form').elements.detail.setAttribute('aria-label', t.consentHow);
   $('attach').title = t.attach;
+  $('send-form').title = t.sendForm;
+  $('send-form').setAttribute('aria-label', t.sendForm);
   $('attach').setAttribute('aria-label', t.attach);
   $('label-color').replaceChildren(...Object.entries(t.colors).map(([value, name]) => new Option(name, value)));
   if (me) { renderAvailable(); mediaNodes.clear(); renderSetup(); renderList(); renderThread(); }
@@ -278,6 +280,7 @@ $('sign-out').addEventListener('click', async () => {
 /** "[photo] caption" is how the server labels what the bot cannot read; show the label in the reader's language. */
 function messageText(type, text) {
   if (type === 'text' || type === 'button' || type === 'audio' || !type) return text;
+  if (type === 'form') return String(text).replace(/^\[form\] /, `${t.labels.form} : `);
   const [, label, rest] = /^\[([a-z ]+)\]\s*([\s\S]*)$/.exec(text ?? '') ?? [];
   return Object.hasOwn(t.labels, label ?? '') ? [t.labels[label], rest].filter(Boolean).join(' : ') : text;
 }
@@ -582,6 +585,8 @@ function renderThread(toEnd = false) {
   const blocked = !c.has_number || !c.can_reply;
   $('text').disabled = blocked;
   $('attach').disabled = blocked || busySending;
+  $('send-form').hidden = !setup.forms?.length;
+  $('send-form').disabled = blocked || busySending;
   $('text').placeholder = attachedFile ? t.caption : t.write;
   $('composer').querySelector('.primary').disabled = blocked || busySending;
   $('composer-note').textContent = !c.can_reply ? t.windowClosed : !c.has_number ? t.noNumber
@@ -647,6 +652,7 @@ function pickQuick(q) {
   $('text').focus();
 }
 function renderQuick() {
+  $('quick').dataset.kind = 'replies';
   const matches = quickMatches();
   quickIndex = Math.min(quickIndex, Math.max(matches.length - 1, 0));
   $('quick').hidden = !matches.length;
@@ -673,6 +679,43 @@ function quickKey(event) {
   return true;
 }
 $('text').addEventListener('input', () => { quickIndex = 0; renderQuick(); });
+
+/** The list of forms opens where quick replies do; pressing one sends it at once. */
+$('send-form').addEventListener('click', () => {
+  if (!$('quick').hidden && $('quick').dataset.kind === 'forms') { renderQuick(); return; }
+  $('quick').dataset.kind = 'forms';
+  $('quick').hidden = false;
+  $('quick').replaceChildren(...setup.forms.map((f) => {
+    const button = el('button', '', `${t.sendForm} : ${f.name}`);
+    button.type = 'button';
+    button.addEventListener('click', () => sendForm(f));
+    const li = el('li');
+    li.append(button);
+    return li;
+  }));
+});
+let formRef = null;
+async function sendForm(form) {
+  const id = openId;
+  if (busySending) return;
+  if (formRef?.id !== id || formRef?.form !== form.id) formRef = { id, form: form.id, ref: crypto.randomUUID() };
+  busySending = true;
+  $('composer-error').textContent = '';
+  renderQuick();
+  renderThread();
+  try {
+    await api('POST', `/conversations/${id}/form`, { form_id: form.id, client_ref: formRef.ref, seen_assignee: thread.conversation.assigned_to });
+    formRef = null;
+    await loadThread(true);
+    await loadList();
+  } catch (err) {
+    if (id === openId) await loadThread().catch(() => {});
+    if (id === openId && err.code && t.errors[err.code]) $('composer-error').textContent = errorText(err);
+    else if (!(err.status >= 400 && err.status < 500)) onPollError(err);
+  }
+  busySending = false;
+  renderThread();
+}
 
 let attachedFile = null;
 function setFile(file) {

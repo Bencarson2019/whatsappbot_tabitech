@@ -5,6 +5,7 @@ import { INBOUND_TYPES, MAX_FILE_BYTES, cleanFileName, inspectUpload, serveFile 
 import { registerInboxTools } from './inbox-tools.js';
 import { registerCampaignRoutes } from './campaigns.js';
 import { registerAutomationRoutes } from './automation.js';
+import { registerFormRoutes } from './forms.js';
 import { registerConnectRoutes } from './connect-whatsapp.js';
 import {
   MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, clearSessionCookie, hashPassword, hashToken, newToken, readLanguage, readSessionToken,
@@ -78,12 +79,13 @@ async function insertStaff(client, tenantId, { email, displayName, role }) {
  * the request, and every query runs under that tenant's RLS context.
  * sendWhatsAppFile and fetchWhatsAppFile (ingress/pipeline.js) send and open photos and documents.
  * campaigns, automation: options for registerCampaignRoutes and registerAutomationRoutes; without them those routes do not exist.
+ * forms: options for registerFormRoutes (forms inside WhatsApp); without it those routes do not exist.
  * connect: options for registerConnectRoutes (linking a WhatsApp number); without it those routes do not exist.
  * maxStoredBytes: files kept per client; past it, files still open but are no longer saved.
  * mailer (ingress/lib/mailer.js) sends password reset codes; without it "Forgot password" is off.
  */
 export function registerInboxRoutes(app, runtimePool, {
-  sendWhatsAppText, sendWhatsAppFile, fetchWhatsAppFile, mailer = null, maxStoredBytes = 1024 ** 3, campaigns = null, automation = null, connect = null
+  sendWhatsAppText, sendWhatsAppFile, fetchWhatsAppFile, mailer = null, maxStoredBytes = 1024 ** 3, campaigns = null, automation = null, connect = null, forms = null
 }) {
   const ipLimiter = createRateLimiter({ windowMs: 60_000, max: 1200, name: 'inbox-ip' });
   const loginIpLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: 60, name: 'inbox-login-ip' });
@@ -424,6 +426,8 @@ export function registerInboxRoutes(app, runtimePool, {
       clientRef, seenAssignee: req.body?.seen_assignee, content: text, send: (tenantId, from, to) => sendWhatsAppText(tenantId, from, to, text)
     });
   }));
+
+  if (forms) registerFormRoutes(router, { ...helpers, sendAsStaff }, forms);
 
   // ---------------------------------------------------------------- photos and documents
   /** Saves a file with its message unless the client's storage is full. */

@@ -23,7 +23,8 @@ export function registerInboxTools(router, { staff, managers, idParam, handle, i
     res.json(await inTenant(req, async (client) => ({
       team: (await client.query('SELECT id, display_name FROM portal_users WHERE tenant_id = $1::uuid AND is_active ORDER BY display_name', tenantId)).rows,
       labels: (await client.query('SELECT id, name, color FROM wa_labels WHERE tenant_id = $1::uuid ORDER BY lower(name)', tenantId)).rows,
-      quick_replies: (await client.query('SELECT id, shortcut, body FROM wa_quick_replies WHERE tenant_id = $1::uuid ORDER BY shortcut', tenantId)).rows
+      quick_replies: (await client.query('SELECT id, shortcut, body FROM wa_quick_replies WHERE tenant_id = $1::uuid ORDER BY shortcut', tenantId)).rows,
+      forms: (await client.query('SELECT id, name FROM wa_forms WHERE tenant_id = $1::uuid AND is_active ORDER BY lower(name)', tenantId)).rows
     })));
   }));
 

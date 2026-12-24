@@ -3,6 +3,7 @@ import { DEFAULT_MEDIA_HOSTS, downloadWhatsAppMedia } from './lib/media.js';
 import { TranscriptionError } from './lib/transcriber.js';
 import { assertMetaUrl } from './lib/wa-tokens.js';
 import { findKnowledge } from './lib/documents.js';
+import { openFormReply, parseFormReply } from './lib/forms.js';
 import { findFlowSteps, stepMessage, stepText } from './lib/flows.js';
 import { CONSENT_REPLY, consentIntent, setConsent } from './lib/consent.js';
 
@@ -84,6 +85,8 @@ export function parseWebhookPayload(payload) {
           messages.push({ ...base, kind: 'text', textBody: msg.text?.body ?? '' });
         } else if ((msg.type === 'button' || msg.type === 'interactive') && tapped) {
           messages.push({ ...base, kind: 'text', messageType: 'button', textBody: clip(tapped), replyId: clip(msg.interactive?.button_reply?.id ?? msg.interactive?.list_reply?.id, 256) });
+        } else if (msg.interactive?.type === 'nfm_reply' && parseFormReply(msg.interactive.nfm_reply)) {
+          messages.push({ ...base, kind: 'form', messageType: 'form', textBody: '[form]', formReply: parseFormReply(msg.interactive.nfm_reply) });
         } else if (msg.type === 'audio' && msg.audio?.id) {
           messages.push({
             ...base,
@@ -376,6 +379,7 @@ export function createPipeline({
     try {
       state = await withTenant(runtimePool, tenantId, async (client) => {
         if (evt.waId && evt.userId) await linkUserId(client, tenantId, evt, 'before');
+        const filled = evt.kind === 'form' ? await openFormReply(client, tenantId, evt.formReply) : null;
         // Data-modifying CTEs are invisible to the rest of their own statement, so the history is a second query.
         const r = await client.query(
           `WITH upserted_contact AS (
@@ -393,11 +397,15 @@ export function createPipeline({
            SELECT uc.id AS contact_id, (SELECT id FROM inserted_msg) IS NOT NULL AS is_new_message, (SELECT id FROM inserted_msg) AS message_id,
                   (uc.bot_paused AND (uc.paused_until IS NULL OR uc.paused_until > NOW())) AS should_pause_bot
            FROM upserted_contact uc`,
-          [tenantId, evt.waId ?? null, evt.profileName, evt.wamid, evt.textBody, JSON.stringify(evt.metadata ?? {}),
+          [tenantId, evt.waId ?? null, evt.profileName, evt.wamid, filled?.text ?? evt.textBody, JSON.stringify(filled ? { form_id: filled.form.id } : evt.metadata ?? {}),
             evt.messageType ?? (evt.kind === 'audio' ? 'audio' : 'text'), evt.userId ?? null, evt.phoneNumberId]
         );
         const row = r.rows[0];
         if (row && evt.waId && evt.userId) await linkUserId(client, tenantId, evt, 'after');
+        if (filled && row?.is_new_message) {
+          await client.query('INSERT INTO wa_form_answers (tenant_id, form_id, contact_id, answers) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::jsonb)',
+            [tenantId, filled.form.id, row.contact_id, JSON.stringify(filled.answers)]);
+        }
         // STOP and START words are answered here, without the AI. START only undoes a STOP; otherwise it is a normal message.
         const intent = row?.is_new_message && evt.kind === 'text' ? consentIntent(evt.textBody) : null;
         if (row?.is_new_message) {
@@ -417,6 +425,12 @@ export function createPipeline({
         }
         if (!row || !row.is_new_message || row.should_pause_bot || evt.audioFailed || evt.noReply || evt.kind === 'other') return { ...row, claude_messages: [] };
 
+        if (evt.kind === 'form') {
+          // Thanks from the form itself, then the rest of the chatbot that sent it. The AI has nothing to answer.
+          if (!filled || !['trialing', 'active'].includes(tenant.subscription_status)) return { ...row, claude_messages: [] };
+          const next = filled.after ? await findFlowSteps(client, tenantId, row.contact_id, row.message_id, { after: filled.after }) : null;
+          return { ...row, flow: { flowId: null, staff: false, ...next, steps: [{ id: 'thanks', text: filled.form.thanks }, ...(next?.steps ?? [])] }, claude_messages: [] };
+        }
         // The client's own menus and fixed answers come before the AI and do not use its quota.
         if (evt.kind === 'text' && ['trialing', 'active'].includes(tenant.subscription_status)) {
           const flow = await findFlowSteps(client, tenantId, row.contact_id, row.message_id, evt);

@@ -240,6 +240,7 @@ registerInboxRoutes(app, runtimePool, {
     priceXaf: Number(process.env.CAMPAIGN_PRICE_XAF) || null
   },
   automation: { plans: campaignPlans, hours: [fromHour, toHour], eventHosts },
+  forms: { getToken, sendWhatsAppMessage, graphVersion: GRAPH_API_VERSION },
   connect: { signup, keyRing: tokenKeyRing, tokenResolver, getToken, graphVersion: GRAPH_API_VERSION },
   sendWhatsAppText, sendWhatsAppFile, fetchWhatsAppFile, mailer, maxStoredBytes: Number(process.env.INBOX_FILES_MAX_MB || 1024) * 1024 * 1024
 });

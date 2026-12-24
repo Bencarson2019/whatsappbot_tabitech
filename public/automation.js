@@ -3,6 +3,13 @@ const T = {
   fr: {
     campaigns: 'Campagnes', documents: 'Documents', flows: 'Chatbot', followups: 'Relances', settings: 'Équipe et Pabbly', save: 'Enregistrer', remove: 'Supprimer', edit: 'Modifier', none: 'Rien ici pour le moment.',
     on: 'Actif', off: 'Désactivé', turnOn: 'Activer', turnOff: 'Désactiver', saved: 'Enregistré.', deleted: 'Supprimé.',
+    forms: 'Formulaires', formsHelp: "Un formulaire s'ouvre dans WhatsApp : le client le remplit sans quitter la discussion. Envoyez-le avec un bloc de votre chatbot, ou depuis une conversation (bouton ▤). Il ne part que dans les 24 heures après un message du client. Ne demandez jamais de mot de passe, de code ni de numéro de carte.",
+    newForm: 'Nouveau formulaire', formName: 'Nom du formulaire (le client le voit en haut)', formLanguage: 'Langue des boutons du formulaire', formIntro: 'Message qui accompagne le formulaire', formButton: 'Bouton pour l’ouvrir (20 lettres max.)', formThanks: 'Message envoyé une fois le formulaire rempli',
+    addQuestion: 'Ajouter une question', publishForm: 'Publier chez WhatsApp', formFinal: 'WhatsApp ne permet pas de modifier un formulaire publié. Pour le corriger, faites-en une copie.', published: 'Formulaire publié.',
+    question: (n) => `Question ${n}`, answerType: 'Type de réponse', choicesList: 'Choix proposés, un par ligne (30 lettres max.)', required: 'Réponse obligatoire',
+    fieldTypes: { text: 'Texte court', long: 'Texte long', number: 'Nombre', phone: 'Numéro de téléphone', email: 'Adresse e-mail', date: 'Date', choice: 'Un choix', choices: 'Plusieurs choix' },
+    answersCount: (n) => `${n} réponse(s)`, seeAnswers: 'Voir les réponses', download: 'Télécharger (Excel)', copyForm: 'Copier', olderAnswers: 'Réponses plus anciennes',
+    formStarts: { fr: { intro: 'Merci de remplir ce court formulaire.', button: 'Remplir', thanks: 'Merci ! Nous avons bien reçu vos réponses.' }, en: { intro: 'Please fill in this short form.', button: 'Fill in', thanks: 'Thank you! We have received your answers.' } },
     documentsHelp: "Ajoutez vos tarifs, horaires, conditions et questions fréquentes. L'IA y cherche ses réponses. Mettez un document à jour en le supprimant puis en le rajoutant.",
     file: 'Fichier PDF, Word (.docx), Excel (.xlsx) ou texte, 10 Mo au maximum', addFile: 'Ajouter le document', writeDocument: 'Écrire un document ici', title: 'Titre', text: 'Texte',
     chars: (n) => `${n} caractères lus`, see: "Voir ce que l'IA lit", added: 'Document ajouté. L’IA l’utilise dès maintenant.',
@@ -19,18 +26,27 @@ const T = {
     startFollowup: 'Enregistrer et activer', numbers: (f) => `${f.waiting} en attente · ${f.sent} envoyée(s) · ${f.answered} client(s) ont répondu${f.failed ? ` · ${f.failed} échec(s)` : ''}`, delay: (m) => (m % 1440 ? `${Math.round(m / 6) / 10} h` : `${m / 1440} j`),
     shareTitle: "Partage des clients dans l'équipe", shareChats: 'Quand le bot demande une personne, confier le client à un collègue disponible, chacun son tour',
     shareHelp: "Si ce collègue n'ouvre pas la conversation dans les 10 minutes, toute l'équipe est de nouveau prévenue. Chacun peut se déclarer absent dans la messagerie.", available: 'Disponible', away: 'Absent', setAway: 'Marquer absent', setAvailable: 'Marquer disponible',
-    eventsTitle: 'Lien avec Pabbly Connect (facultatif)', eventsHelp: "Envoie un signal à votre scénario Pabbly pour : nouveau client, client qui attend une personne, étiquette ajoutée, accord ou refus des offres. Le nom et le numéro du client sont transmis à Pabbly, avec son dernier message quand il attend une personne.",
+    eventsTitle: 'Lien avec Pabbly Connect (facultatif)', eventsHelp: "Envoie un signal à votre scénario Pabbly pour : nouveau client, client qui attend une personne, étiquette ajoutée, accord ou refus des offres, formulaire rempli. Le nom et le numéro du client sont transmis à Pabbly, avec son dernier message quand il attend une personne.",
     eventsUrl: 'Adresse « Webhook » donnée par Pabbly (vide = désactivé)', eventsError: (e) => `Dernier envoi refusé (${e}). Vérifiez l’adresse et que le scénario Pabbly est actif.`, secret: 'Clé de signature (pour un développeur)', secretHelp: 'Chaque envoi porte X-WA-Desk-Signature : sha256 du contenu avec cette clé.',
+    formsBlocked: { unpaid: 'Votre abonnement est en attente de paiement. Les formulaires reprendront après le paiement.', no_account: 'Les formulaires demandent votre propre compte WhatsApp Business. Contactez Tabitech pour l’installer.' },
     blocked: { plan: 'Les relances ne sont pas incluses dans votre formule. Contactez Tabitech pour changer de formule.', unpaid: 'Votre abonnement est en attente de paiement. Les relances reprendront après le paiement.', no_account: "Sans votre propre compte WhatsApp Business, seules les relances en texte libre, dans les 24 heures, sont possibles." },
     errors: {
       document_type: 'Ce type de fichier ne peut pas être lu. Utilisez un PDF, un .docx, un .xlsx ou un fichier texte.', document_unreadable: 'Ce fichier n’a pas pu être lu. Il est peut-être protégé ou abîmé.', document_empty: "Aucun texte trouvé. Un document scanné est une image : l'IA ne peut pas le lire. Écrivez son contenu ici.",
       document_long: 'Document trop long (plus de 200 000 caractères). Divisez-le.', document_large: 'Fichier trop lourd : 10 Mo au maximum.', name_taken: 'Un document porte déjà ce nom. Supprimez l’ancien d’abord.', limit: 'Nombre maximum atteint. Supprimez-en un d’abord.',
-      followup_delay: 'Le délai doit être entre 10 minutes et 90 jours.', followup_needs_template: 'Un texte libre doit partir dans les 23 heures. Pour plus tard, choisissez un modèle.', events_url: 'Seules les adresses https de pabbly.com sont acceptées.'
+      followup_delay: 'Le délai doit être entre 10 minutes et 90 jours.', followup_needs_template: 'Un texte libre doit partir dans les 23 heures. Pour plus tard, choisissez un modèle.', events_url: 'Seules les adresses https de pabbly.com sont acceptées.',
+      form_fields: 'Ajoutez entre 1 et 15 questions.', form_field: 'Écrivez chaque question.', form_options: 'Un choix demande de 2 à 20 réponses différentes, de 30 lettres au maximum.'
     }
   },
   en: {
     campaigns: 'Campaigns', documents: 'Documents', flows: 'Chatbot', followups: 'Follow-ups', settings: 'Team and Pabbly', save: 'Save', remove: 'Delete', edit: 'Edit', none: 'Nothing here yet.',
     on: 'On', off: 'Off', turnOn: 'Turn on', turnOff: 'Turn off', saved: 'Saved.', deleted: 'Deleted.',
+    forms: 'Forms', formsHelp: 'A form opens inside WhatsApp: the customer fills it in without leaving the chat. Send it with a block of your chatbot, or from a conversation (▤ button). It only goes out within 24 hours of a message from the customer. Never ask for a password, a code or a card number.',
+    newForm: 'New form', formName: 'Form name (the customer sees it at the top)', formLanguage: "Language of the form's buttons", formIntro: 'Message sent with the form', formButton: 'Button that opens it (20 letters at most)', formThanks: 'Message sent once the form is filled in',
+    addQuestion: 'Add a question', publishForm: 'Publish on WhatsApp', formFinal: 'WhatsApp does not let a published form be changed. To correct one, make a copy.', published: 'Form published.',
+    question: (n) => `Question ${n}`, answerType: 'Type of answer', choicesList: 'Choices offered, one per line (30 letters at most)', required: 'Answer required',
+    fieldTypes: { text: 'Short text', long: 'Long text', number: 'Number', phone: 'Phone number', email: 'Email address', date: 'Date', choice: 'One choice', choices: 'Several choices' },
+    answersCount: (n) => `${n} answer(s)`, seeAnswers: 'See answers', download: 'Download (Excel)', copyForm: 'Copy', olderAnswers: 'Older answers',
+    formStarts: { fr: { intro: 'Merci de remplir ce court formulaire.', button: 'Remplir', thanks: 'Merci ! Nous avons bien reçu vos réponses.' }, en: { intro: 'Please fill in this short form.', button: 'Fill in', thanks: 'Thank you! We have received your answers.' } },
     documentsHelp: 'Add your prices, hours, conditions and common questions. The AI looks for its answers there. To update a document, delete it and add it again.',
     file: 'PDF, Word (.docx), Excel (.xlsx) or text file, 10 MB at most', addFile: 'Add document', writeDocument: 'Write a document here', title: 'Title', text: 'Text',
     chars: (n) => `${n} characters read`, see: 'See what the AI reads', added: 'Document added. The AI uses it from now on.',
@@ -47,13 +63,15 @@ const T = {
     startFollowup: 'Save and turn on', numbers: (f) => `${f.waiting} waiting · ${f.sent} sent · ${f.answered} customer(s) answered${f.failed ? ` · ${f.failed} failed` : ''}`, delay: (m) => (m % 1440 ? `${Math.round(m / 6) / 10} h` : `${m / 1440} d`),
     shareTitle: 'Sharing customers in the team', shareChats: 'When the bot asks for a person, give the customer to an available colleague, each in turn',
     shareHelp: 'If that colleague does not open the chat within 10 minutes, the whole team is alerted again. Everyone can set themselves away in the inbox.', available: 'Available', away: 'Away', setAway: 'Set away', setAvailable: 'Set available',
-    eventsTitle: 'Link with Pabbly Connect (optional)', eventsHelp: "Sends a signal to your Pabbly workflow for: new customer, customer waiting for a person, label added, offers accepted or refused. The customer's name and number are passed to Pabbly, with their last message when they are waiting for a person.",
+    eventsTitle: 'Link with Pabbly Connect (optional)', eventsHelp: "Sends a signal to your Pabbly workflow for: new customer, customer waiting for a person, label added, offers accepted or refused, form filled in. The customer's name and number are passed to Pabbly, with their last message when they are waiting for a person.",
     eventsUrl: 'Webhook address from Pabbly (empty = off)', eventsError: (e) => `The last signal was refused (${e}). Check the address and that the Pabbly workflow is on.`, secret: 'Signing key (for a developer)', secretHelp: 'Each signal carries X-WA-Desk-Signature: sha256 of the content with this key.',
+    formsBlocked: { unpaid: 'Your subscription is waiting for payment. Forms continue once it is paid.', no_account: 'Forms need your own WhatsApp Business account. Contact Tabitech to set it up.' },
     blocked: { plan: 'Follow-ups are not part of your plan. Contact Tabitech to change plan.', unpaid: 'Your subscription is waiting for payment. Follow-ups continue once it is paid.', no_account: 'Without your own WhatsApp Business account, only free-text follow-ups within 24 hours are possible.' },
     errors: {
       document_type: 'This type of file cannot be read. Use a PDF, .docx, .xlsx or text file.', document_unreadable: 'This file could not be read. It may be protected or damaged.', document_empty: 'No text found. A scanned document is a picture: the AI cannot read it. Write its content here instead.',
       document_long: 'Document too long (over 200,000 characters). Split it.', document_large: 'File too large: 10 MB at most.', name_taken: 'A document already has this name. Delete the old one first.', limit: 'Maximum number reached. Delete one first.',
-      followup_delay: 'The delay must be between 10 minutes and 90 days.', followup_needs_template: 'Free text must go out within 23 hours. For later, choose a template.', events_url: 'Only https addresses at pabbly.com are accepted.'
+      followup_delay: 'The delay must be between 10 minutes and 90 days.', followup_needs_template: 'Free text must go out within 23 hours. For later, choose a template.', events_url: 'Only https addresses at pabbly.com are accepted.',
+      form_fields: 'Add 1 to 15 questions.', form_field: 'Write every question.', form_options: 'A choice needs 2 to 20 different answers, 30 letters at most each.'
     }
   }
 };
@@ -62,6 +80,7 @@ let data = { documents: [], flows: [], followups: [], team: [], settings: {}, ho
 let labels = [];
 let fields = [];
 let templates = null;
+let formData = { forms: [], blocked: null };
 
 /** A label, or a select or input with a visible name. */
 function field(name, control, className = '') {
@@ -71,15 +90,17 @@ function field(name, control, className = '') {
 }
 
 async function load() {
-  data = await api('GET', '/automation');
+  [data, formData] = await Promise.all([api('GET', '/automation'), api('GET', '/forms')]);
   render();
 }
 $('lang').addEventListener('click', () => {
   // Read a half-written follow-up before the texts change, then draw it again.
   const messages = $('followup-form').hidden ? null : readMessages();
+  const questions = $('form-editor').hidden ? null : readQuestions();
   useLanguage(lang === 'fr' ? 'en' : 'fr', T);
   render();
   if (messages) renderMessages(messages);
+  if (questions) renderQuestions(questions);
   api('POST', '/me/language', { language: lang }).catch(() => {});
 });
 for (const node of $('tabs').querySelectorAll('button')) {
@@ -129,6 +150,7 @@ function render() {
       switchButton(`/flows/${f.id}`, f.is_active), edit, deleteButton(`/flows/${f.id}`));
     return li;
   }));
+  renderForms();
   $('blocked').hidden = !data.blocked;
   $('blocked').textContent = data.blocked ? t.blocked[data.blocked] : '';
   $('new-followup').hidden = data.blocked === 'plan' || data.blocked === 'unpaid' || !$('followup-form').hidden;
@@ -259,6 +281,115 @@ $('followup-form').addEventListener('submit', (event) => {
     });
     closeFollowup();
   }, t.saved);
+});
+
+// ---------------------------------------------------------------- forms
+const openAnswers = new Map(); // form id -> the box showing its answers, kept while the page redraws
+function answerList(form, box) {
+  return async (before) => {
+    const { answers, next } = await api('GET', `/forms/${form.id}/answers${before ? `?before=${before}` : ''}`);
+    box.querySelector('.more-answers')?.remove();
+    box.append(...answers.map((a) => {
+      const item = el('div', 'answer');
+      const list = el('dl', 'fields');
+      for (const x of a.answers) list.append(el('dt', '', x.label), el('dd', '', x.value));
+      item.append(el('small', '', `${when(a.created_at)} · ${a.profile_name ?? ''} ${a.wa_id ? `+${a.wa_id}` : ''}`), list);
+      return item;
+    }));
+    if (next) {
+      const more = button(t.olderAnswers, 'link more-answers', () => busy(more, () => answerList(form, box)(next)));
+      box.append(more);
+    }
+  };
+}
+function renderForms() {
+  $('forms-blocked').hidden = !formData.blocked;
+  $('forms-blocked').textContent = formData.blocked ? t.formsBlocked[formData.blocked] : '';
+  $('new-form').hidden = Boolean(formData.blocked) || !$('form-editor').hidden;
+  fill('forms-list', formData.forms.map((f) => {
+    const li = card(f.name, f.is_active, [t.answersCount(number(f.answers)), f.fields.map((q) => q.label).join(' · ')]);
+    li.append(switchButton(`/forms/${f.id}`, f.is_active));
+    if (!formData.blocked) li.append(button(t.copyForm, '', () => openForm(f)));
+    if (f.answers) {
+      const box = el('div', 'long');
+      box.hidden = true;
+      const see = button(t.seeAnswers, '', () => busy(see, async () => {
+        if (!box.childElementCount) await answerList(f, box)();
+        box.hidden = !box.hidden;
+      }));
+      const file = el('a', 'button', t.download);
+      file.href = `/api/inbox/forms/${f.id}/answers.csv`;
+      li.append(see, file, box);
+    }
+    li.append(deleteButton(`/forms/${f.id}`));
+    return li;
+  }));
+}
+
+const readQuestions = () => [...$('question-list').children].map((box) => ({
+  label: box.querySelector('.q-label').value, type: box.querySelector('.q-type').value, required: box.querySelector('.q-required').checked, options: box.querySelector('textarea').value
+}));
+function renderQuestions(list) {
+  $('question-list').replaceChildren(...list.map((q, i) => {
+    const box = el('fieldset');
+    const label = el('input', 'q-label');
+    label.maxLength = 200;
+    label.required = true;
+    label.value = q.label;
+    const type = el('select', 'q-type');
+    options(type, Object.entries(t.fieldTypes));
+    type.value = q.type;
+    const choices = el('textarea');
+    choices.rows = 3;
+    choices.value = q.options;
+    const choicesField = field(t.choicesList, choices);
+    const required = el('input', 'q-required');
+    required.type = 'checkbox';
+    required.checked = q.required;
+    const requiredField = el('label', 'check');
+    requiredField.append(required, el('span', '', t.required));
+    const sync = () => { choicesField.hidden = !type.value.startsWith('choice'); };
+    type.addEventListener('change', sync);
+    sync();
+    box.append(el('legend', '', t.question(i + 1)), field(t.question(i + 1), label), field(t.answerType, type), choicesField, requiredField);
+    if (list.length > 1) box.append(button(t.remove, 'link', () => { const now = readQuestions(); now.splice(i, 1); renderQuestions(now); }));
+    return box;
+  }));
+  $('add-question').hidden = list.length >= 15;
+}
+const blankQuestion = () => ({ label: '', type: 'text', required: true, options: '' });
+function openForm(from) {
+  const f = $('form-editor').elements;
+  $('form-editor').reset();
+  const start = from ?? { language: lang, ...t.formStarts[lang], name: '' };
+  for (const key of ['name', 'language', 'intro', 'button', 'thanks']) f[key].value = start[key];
+  $('form-editor').hidden = false;
+  renderQuestions(from ? from.fields.map((q) => ({ ...q, options: (q.options ?? []).join('\n') })) : [blankQuestion()]);
+  render();
+  $('form-editor').scrollIntoView({ block: 'nearest' });
+  f.name.focus();
+}
+$('new-form').addEventListener('click', () => openForm());
+// Changing the language changes the ready-written texts, unless they were already edited.
+$('form-editor').elements.language.addEventListener('change', (event) => {
+  const f = $('form-editor').elements;
+  const next = event.target.value;
+  const other = t.formStarts[next === 'fr' ? 'en' : 'fr'];
+  for (const key of ['intro', 'button', 'thanks']) if (f[key].value === other[key]) f[key].value = t.formStarts[next][key];
+});
+$('add-question').addEventListener('click', () => renderQuestions([...readQuestions(), blankQuestion()]));
+function closeForm() { $('form-editor').hidden = true; render(); }
+$('close-form').addEventListener('click', closeForm);
+$('form-editor').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const f = event.target.elements;
+  change(event.target.querySelector('[type=submit]'), async () => {
+    await api('POST', '/forms', {
+      name: f.name.value, language: f.language.value, intro: f.intro.value, button: f.button.value, thanks: f.thanks.value,
+      fields: readQuestions().map((q) => ({ ...q, options: q.type.startsWith('choice') ? q.options.split('\n').map((o) => o.trim()).filter(Boolean) : undefined }))
+    });
+    closeForm();
+  }, t.published);
 });
 
 // ---------------------------------------------------------------- settings

@@ -286,6 +286,8 @@ $PSQL -f db/18_automation.sql
 $PSQL -f db/19_campaign_pictures.sql
 # 20. Yearly plans. Required by the payment code, even without yearly prices. Run it again if you ever re-run db/14
 $PSQL -f db/20_yearly_plans.sql
+# 21. Forms inside WhatsApp
+$PSQL -f db/21_forms.sql
 ```
 
 Create the retry worker's login (`db/10` creates the `wa_dlq_worker` group role it belongs to):
@@ -816,7 +818,7 @@ Never point the smoke test at a real tenant's number: it creates a contact and m
 
 ## 15. Go-live checklist
 
-- [ ] All files `db/00` to `db/12`, then `db/14` to `db/20`, run; base schema and pg_cron job verified (`cron.job_run_details` shows a successful run)
+- [ ] All files `db/00` to `db/12`, then `db/14` to `db/21`, run; base schema and pg_cron job verified (`cron.job_run_details` shows a successful run)
 - [ ] `ssh root@` refused, password SSH refused, `ufw status` shows only 22/80/443
 - [ ] `psql` from outside the VPS to 5432/6432 times out
 - [ ] RLS query in step 5 shows `t / t` for all five tables; runtime and ingress roles have `rolbypassrls = f`
