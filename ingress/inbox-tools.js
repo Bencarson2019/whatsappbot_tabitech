@@ -1,4 +1,5 @@
 import express from 'express';
+import { salesSettings } from './lib/orders.js';
 
 const COLORS = ['grey', 'green', 'blue', 'amber', 'red', 'violet'];
 const MAX_LABELS = 50;
@@ -20,12 +21,16 @@ export function registerInboxTools(router, { staff, managers, idParam, handle, i
   // Everything the page needs besides conversations: colleagues to assign to, labels and quick replies.
   router.get('/setup', ...staff, handle(async (req, res) => {
     const tenantId = [req.staff.tenant_id];
-    res.json(await inTenant(req, async (client) => ({
+    res.json(await inTenant(req, async (client) => {
+      const sales = await salesSettings(client, req.staff.tenant_id);
+      return {
       team: (await client.query('SELECT id, display_name FROM portal_users WHERE tenant_id = $1::uuid AND is_active ORDER BY display_name', tenantId)).rows,
       labels: (await client.query('SELECT id, name, color FROM wa_labels WHERE tenant_id = $1::uuid ORDER BY lower(name)', tenantId)).rows,
       quick_replies: (await client.query('SELECT id, shortcut, body FROM wa_quick_replies WHERE tenant_id = $1::uuid ORDER BY shortcut', tenantId)).rows,
-      forms: (await client.query('SELECT id, name FROM wa_forms WHERE tenant_id = $1::uuid AND is_active ORDER BY lower(name)', tenantId)).rows
-    })));
+      forms: (await client.query('SELECT id, name FROM wa_forms WHERE tenant_id = $1::uuid AND is_active ORDER BY lower(name)', tenantId)).rows,
+      catalogue: sales.catalogue_on, payments: sales.provider !== 'none'
+      };
+    }));
   }));
 
   /** Adds a row unless the client is at its limit or the name is taken. `table` is a constant from this file. */

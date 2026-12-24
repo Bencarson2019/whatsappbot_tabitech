@@ -4,6 +4,8 @@ import { TranscriptionError } from './lib/transcriber.js';
 import { assertMetaUrl } from './lib/wa-tokens.js';
 import { findKnowledge } from './lib/documents.js';
 import { openFormReply, parseFormReply } from './lib/forms.js';
+import { createGraph } from './lib/graph.js';
+import { orderText, parseOrder, paymentText, salesSettings } from './lib/orders.js';
 import { findFlowSteps, stepMessage, stepText } from './lib/flows.js';
 import { CONSENT_REPLY, consentIntent, setConsent } from './lib/consent.js';
 
@@ -41,6 +43,14 @@ async function describeFailure(label, res) {
  */
 const clip = (v, max = 4000) => String(v ?? '').trim().slice(0, max);
 
+/** The ad a customer tapped to start writing, when Meta says so. */
+function adOf(referral) {
+  const id = clip(referral?.source_id, 100);
+  if (!id || referral.source_type !== 'ad') return null;
+  const url = clip(referral.source_url, 600);
+  return { id, headline: clip(referral.headline, 200) || null, url: url.startsWith('https://') && url.length <= 500 ? url : null };
+}
+
 /** Label stored for a message the bot cannot read, e.g. "[photo] here is my receipt". */
 function describeOther(msg) {
   const labels = {
@@ -76,7 +86,8 @@ export function parseWebhookPayload(payload) {
           waId: msg?.from || null,
           userId: msg?.from_user_id || null,
           profileName: value?.contacts?.[0]?.profile?.name ?? null,
-          wamid: msg?.id
+          wamid: msg?.id,
+          ...(adOf(msg?.referral) ? { ad: adOf(msg.referral) } : {})
         };
         if (!base.phoneNumberId || !(base.waId || base.userId) || !base.wamid) continue;
         if (msg.type === 'reaction' || msg.type === 'system') continue;
@@ -87,6 +98,9 @@ export function parseWebhookPayload(payload) {
           messages.push({ ...base, kind: 'text', messageType: 'button', textBody: clip(tapped), replyId: clip(msg.interactive?.button_reply?.id ?? msg.interactive?.list_reply?.id, 256) });
         } else if (msg.interactive?.type === 'nfm_reply' && parseFormReply(msg.interactive.nfm_reply)) {
           messages.push({ ...base, kind: 'form', messageType: 'form', textBody: '[form]', formReply: parseFormReply(msg.interactive.nfm_reply) });
+        } else if (msg.type === 'order' && parseOrder(msg.order)) {
+          const order = parseOrder(msg.order);
+          messages.push({ ...base, kind: 'order', messageType: 'order', textBody: orderText(order), order });
         } else if (msg.type === 'audio' && msg.audio?.id) {
           messages.push({
             ...base,
@@ -148,7 +162,7 @@ export function toClaudeMessages(rows) {
 }
 
 export function createPipeline({
-  runtimePool, ingressPool = runtimePool, transcriber = null, fetchImpl = fetch, tokenResolver = null, config
+  runtimePool, ingressPool = runtimePool, transcriber = null, fetchImpl = fetch, tokenResolver = null, payments = null, config
 }) {
   const {
     whatsappToken,
@@ -168,6 +182,43 @@ export function createPipeline({
   } = config;
   // Per-tenant token (ingress/lib/wa-tokens.js) with the global token as fallback; global-only when not configured.
   const getToken = tokenResolver ? (tenantId) => tokenResolver.getToken(tenantId) : async () => whatsappToken;
+
+  const graph = createGraph({ getToken, graphVersion, fetchImpl, timeoutMs: 5000 });
+
+  /** The webhook only carries product codes: their names are asked of Meta, and the codes are shown if it will not say. */
+  async function nameItems(tenantId, order) {
+    if (!/^\d{5,30}$/.test(order.catalogId)) return order;
+    try {
+      const query = new URLSearchParams({ fields: 'retailer_id,name', filter: JSON.stringify({ retailer_id: { is_any: order.items.map((i) => i.sku) } }), limit: '50' });
+      const found = await graph(tenantId, `${order.catalogId}/products?${query}`);
+      const names = new Map((found?.data ?? []).map((p) => [String(p.retailer_id), clip(p.name, 100)]));
+      return { ...order, items: order.items.map((i) => ({ ...i, name: names.get(i.sku) || i.sku })) };
+    } catch (err) {
+      console.error('product names not read', { tenantId, error: err.message });
+      return order;
+    }
+  }
+
+  /**
+   * Answers an order from the catalogue: the total, and how to pay. A failure here is only logged, because a retry
+   * would let the AI answer in its place: the order is in the Sales tab, where a colleague can send the answer again.
+   */
+  async function deliverOrder(tenantId, evt, contactId, order) {
+    let url = null;
+    try {
+      url = payments ? await payments.linkFor(tenantId, order.id) : null;
+    } catch (err) {
+      console.error('payment link not made', { tenantId, orderId: order.id, error: err.message });
+    }
+    try {
+      const settings = await withTenant(runtimePool, tenantId, (client) => salesSettings(client, tenantId));
+      const text = paymentText(order, { url, instructions: settings.provider === 'manual' ? settings.instructions : null, fromCatalogue: true });
+      const wamid = await sendWhatsAppText(tenantId, evt.phoneNumberId, evt, text);
+      await saveAssistantReply(tenantId, contactId, wamid, text, false, { order_id: order.id });
+    } catch (err) {
+      console.error('order not answered', { tenantId, orderId: order.id, error: err.message });
+    }
+  }
 
   /** Best-effort dead letter. Runs in tenant context (FORCE RLS) and never throws. */
   async function recordDeadLetter(tenantId, evt, stage, err, contactId = null) {
@@ -372,8 +423,12 @@ export function createPipeline({
     const tenantId = tenant.tenant_id;
     const fail = onDeadLetter;
 
-    const evt = inbound.kind === 'audio' ? await transcribeAudioEvent(tenant, inbound, fail) : inbound;
+    let evt = inbound.kind === 'audio' ? await transcribeAudioEvent(tenant, inbound, fail) : inbound;
     if (!evt) return;
+    if (evt.kind === 'order') {
+      const order = await nameItems(tenantId, evt.order);
+      evt = { ...evt, order, textBody: orderText(order) };
+    }
 
     let state;
     try {
@@ -406,6 +461,18 @@ export function createPipeline({
           await client.query('INSERT INTO wa_form_answers (tenant_id, form_id, contact_id, answers) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::jsonb)',
             [tenantId, filled.form.id, row.contact_id, JSON.stringify(filled.answers)]);
         }
+        if (evt.ad && row?.is_new_message) {
+          await client.query('INSERT INTO wa_ad_referrals (tenant_id, contact_id, ad_id, headline, ad_url) VALUES ($1::uuid, $2::uuid, $3, $4, $5) ON CONFLICT DO NOTHING',
+            [tenantId, row.contact_id, evt.ad.id, evt.ad.headline, evt.ad.url]);
+        }
+        let order = null;
+        if (evt.kind === 'order' && row?.is_new_message) {
+          order = (await client.query(
+            `INSERT INTO wa_orders (tenant_id, contact_id, source, items, note, amount, currency) VALUES ($1::uuid, $2::uuid, 'catalogue', $3::jsonb, $4, $5, $6)
+             RETURNING id, number, items, note, amount::float, currency`,
+            [tenantId, row.contact_id, JSON.stringify(evt.order.items), evt.order.note, evt.order.amount, evt.order.currency]
+          )).rows[0];
+        }
         // STOP and START words are answered here, without the AI. START only undoes a STOP; otherwise it is a normal message.
         const intent = row?.is_new_message && evt.kind === 'text' ? consentIntent(evt.textBody) : null;
         if (row?.is_new_message) {
@@ -425,6 +492,9 @@ export function createPipeline({
         }
         if (!row || !row.is_new_message || row.should_pause_bot || evt.audioFailed || evt.noReply || evt.kind === 'other') return { ...row, claude_messages: [] };
 
+        if (evt.kind === 'order') {
+          return { ...row, order: ['trialing', 'active'].includes(tenant.subscription_status) ? order : null, claude_messages: [] };
+        }
         if (evt.kind === 'form') {
           // Thanks from the form itself, then the rest of the chatbot that sent it. The AI has nothing to answer.
           if (!filled || !['trialing', 'active'].includes(tenant.subscription_status)) return { ...row, claude_messages: [] };
@@ -452,6 +522,10 @@ export function createPipeline({
       } catch (err) {
         console.error('consent confirmation not sent', { tenantId, error: err.message });
       }
+      return;
+    }
+    if (evt.kind === 'order') {
+      if (state.order) await deliverOrder(tenantId, evt, state.contact_id, state.order);
       return;
     }
     if (state.flow) {

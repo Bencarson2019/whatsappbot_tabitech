@@ -7,6 +7,7 @@ import { cleanFlow, matchFlow } from './lib/flows.js';
 import { BUSINESS_TYPES, flowSet, insertFlow } from './lib/flow-sets.js';
 import { cleanVariables, describeTemplate } from './lib/templates.js';
 import { readAccount } from './campaigns.js';
+import { salesSettings } from './lib/orders.js';
 
 const MAX_DOCUMENTS = 50;
 const MAX_FLOWS = 50;
@@ -131,15 +132,16 @@ export function registerAutomationRoutes(router, { staff, managers, idParam, han
     const id = '00000000-0000-0000-0000-000000000000';
     const plain = Object.fromEntries(Object.entries(fields ?? {}).filter(([, v]) => typeof v === 'string').slice(0, 50));
     const { rows: forms } = await inTenant(req, (client) => client.query('SELECT id, name, intro, button, thanks FROM wa_forms WHERE tenant_id = $1::uuid AND is_active', [req.staff.tenant_id]));
+    const { catalogue_on: catalogue } = await inTenant(req, (client) => salesSettings(client, req.staff.tenant_id));
     const filled = req.body.filled === true ? flow.steps.find((s) => s.id === step && s.type === 'form') : null;
     const thanks = filled && forms.find((f) => f.id === filled.form_id)?.thanks;
     const found = matchFlow([{ id, ...flow }], {
-      forms, after: filled ? { flow_id: id, step } : null,
+      forms, catalogue, after: filled ? { flow_id: id, step } : null,
       text: String(text ?? '').slice(0, 4096), replyId: Number.isInteger(option) ? `flow:${id}:${step}:${option}` : undefined,
       last: typeof step === 'string' ? { flow_id: id, flow_step: step } : undefined, isFirst: req.body.first === true,
       contact: { name: req.staff.display_name, fields: plain, labels: Array.isArray(labels) ? labels.slice(0, 50) : [] }
     });
-    const messages = (found?.steps ?? []).map((s) => ({ step: s.id, text: s.text, options: (s.options ?? []).map((o) => o.title), form: s.form?.button }));
+    const messages = (found?.steps ?? []).map((s) => ({ step: s.id, text: s.text, options: (s.options ?? []).map((o) => o.title), form: s.form?.button, catalogue: s.type === 'catalogue' }));
     return res.json({ messages: [...(thanks ? [{ text: thanks, options: [] }] : []), ...messages],
       labels: found?.labels ?? [], save: found?.save ?? null, staff: found?.staff ?? false, ai: !found?.staff && !messages.length });
   }));

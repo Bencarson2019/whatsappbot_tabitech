@@ -4,7 +4,7 @@ const T = {
   fr: {
     save: 'Enregistrer', undo: 'Annuler', arrange: 'Ranger', blockTab: 'Bloc', tryTab: 'Essayer', restart: 'Recommencer', send: 'Envoyer', remove: 'Supprimer ce bloc', removeOption: 'Supprimer ce choix',
     newName: 'Nouveau chatbot', on: 'Actif', off: 'Désactivé', turnOn: 'Activer', turnOff: 'Désactiver', dirty: 'Non enregistré', saved: 'Enregistré.', savedOff: 'Enregistré. Le chatbot est désactivé : appuyez sur « Activer » quand il est prêt.',
-    types: { start: 'Départ', message: 'Envoyer un message', question: 'Poser une question', form: 'Envoyer un formulaire', condition: 'Condition' }, add: (n) => `${n} : glissez ce bloc sur la page, ou appuyez pour l'ajouter`,
+    types: { start: 'Départ', message: 'Envoyer un message', question: 'Poser une question', form: 'Envoyer un formulaire', catalogue: 'Envoyer le catalogue', condition: 'Condition' }, add: (n) => `${n} : glissez ce bloc sur la page, ou appuyez pour l'ajouter`,
     hint: 'Glissez les blocs par leur titre. Tirez un rond vers un autre bloc pour les relier, ou vers un espace vide pour créer un message.',
     name: 'Nom du chatbot (pour vous)', keywords: 'Mots qui le lancent, séparés par des virgules (ex. : bonjour, prix)', anywhere: 'Lancer aussi quand le mot est au milieu d’une phrase', first: 'Lancer au tout premier message d’un nouveau client, quel qu’il soit',
     text: 'Texte du message', question: 'Question', insert: 'Insérer :', customerName: 'nom du client', options: 'Boutons (facultatif, 20 lettres max. chacun)', option: 'Texte du bouton', addOption: 'Ajouter un bouton', optionsHelp: 'Jusqu’à 3, ils s’affichent en boutons ; de 4 à 10, en liste.',
@@ -12,7 +12,7 @@ const T = {
     saveAs: 'Garder la réponse sous ce nom (ex. : Quartier)', saveAsHelp: 'La réponse s’affiche dans la fiche du client, et peut servir dans vos messages, conditions et campagnes.',
     test: 'Vérifier', tests: { field_is: 'une réponse contient un mot', field_known: 'une réponse est déjà connue', label: 'le client a une étiquette', hours: "c'est l'heure d'ouverture" }, field: 'Nom de la réponse', value: 'Mots, séparés par des virgules', from: 'De', to: 'À', days: ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'], hour: (h) => `${h} h`, cameroon: 'Heure du Cameroun.',
     rule: { field_is: (r) => `« ${r.field} » contient : ${r.value}`, field_known: (r) => `« ${r.field} » est déjà connu`, label: (_, l) => `Étiquette : ${l}`, hours: (r, d) => `${d}, de ${r.from} h à ${r.to} h` },
-    form: 'Formulaire', formText: 'Texte au-dessus du bouton (facultatif : sinon celui du formulaire)', afterForm: 'Une fois rempli', needForm: 'Créez d’abord un formulaire dans Automatisation, onglet Formulaires.', tryForm: 'Toucher ici pour le remplir (essai)', needLabel: "Créez d'abord une étiquette dans les réglages de la messagerie.", tryStart: 'Écrivez comme un client. Rien n’est envoyé.', tryPlaceholder: 'Votre message', tryAi: "Ici, l'IA répond avec vos documents.", tryStaff: 'Ici, une personne de votre équipe prend le relais.', trySaved: (f, v) => `Gardé : ${f} = ${v}`,
+    catalogueText: 'Texte au-dessus du catalogue', catalogueDefault: 'Voici notre catalogue.', form: 'Formulaire', formText: 'Texte au-dessus du bouton (facultatif : sinon celui du formulaire)', afterForm: 'Une fois rempli', needForm: 'Créez d’abord un formulaire dans Automatisation, onglet Formulaires.', tryForm: 'Toucher ici pour le remplir (essai)', needLabel: "Créez d'abord une étiquette dans les réglages de la messagerie.", tryStart: 'Écrivez comme un client. Rien n’est envoyé.', tryPlaceholder: 'Votre message', tryAi: "Ici, l'IA répond avec vos documents.", tryStaff: 'Ici, une personne de votre équipe prend le relais.', trySaved: (f, v) => `Gardé : ${f} = ${v}`,
     errors: {
       bad_request: 'Donnez un nom au chatbot, et 30 mots au maximum.', limit: 'Nombre maximum de chatbots atteint. Supprimez-en un d’abord.', flow_steps: 'Ce bloc est incomplet : vérifiez le texte, les boutons (20 lettres max.) et le nom de la réponse.', flow_stop_word: 'STOP et les mots semblables servent à refuser les offres. Choisissez un autre mot.',
       flow_no_start: 'Dans le bloc Départ, indiquez au moins un mot, ou cochez « premier message ».', flow_same_option: 'Deux boutons de ce message ont le même texte.', flow_too_long: 'À partir de ce bloc, le bot enverrait plus de 5 messages sans attendre le client, ou tournerait en rond. Ajoutez une question ou des boutons.', too_many: '40 blocs au maximum.', no_form: 'Créez d’abord un formulaire.'
@@ -21,7 +21,7 @@ const T = {
   en: {
     save: 'Save', undo: 'Undo', arrange: 'Tidy up', blockTab: 'Block', tryTab: 'Try it', restart: 'Start again', send: 'Send', remove: 'Delete this block', removeOption: 'Delete this button',
     newName: 'New chatbot', on: 'On', off: 'Off', turnOn: 'Turn on', turnOff: 'Turn off', dirty: 'Not saved', saved: 'Saved.', savedOff: 'Saved. The chatbot is off: press "Turn on" when it is ready.',
-    types: { start: 'Start', message: 'Send message', question: 'Ask a question', form: 'Send a form', condition: 'Condition' }, add: (n) => `${n}: drag this block onto the page, or press to add it`,
+    types: { start: 'Start', message: 'Send message', question: 'Ask a question', form: 'Send a form', catalogue: 'Send the catalogue', condition: 'Condition' }, add: (n) => `${n}: drag this block onto the page, or press to add it`,
     hint: 'Drag blocks by their title. Pull a circle to another block to join them, or to an empty space to create a message.',
     name: 'Chatbot name (for you)', keywords: 'Words that start it, separated by commas (e.g. hello, price)', anywhere: 'Also start when the word is inside a sentence', first: 'Start on the very first message of a new customer, whatever it says',
     text: 'Message text', question: 'Question', insert: 'Insert:', customerName: "customer's name", options: 'Buttons (optional, 20 letters at most each)', option: 'Button text', addOption: 'Add a button', optionsHelp: 'Up to 3 show as buttons; 4 to 10 show as a list.',
@@ -29,14 +29,14 @@ const T = {
     saveAs: 'Keep the answer under this name (e.g. Area)', saveAsHelp: "The answer shows in the customer's details, and can be used in your messages, conditions and campaigns.",
     test: 'Check whether', tests: { field_is: 'an answer contains a word', field_known: 'an answer is already known', label: 'the customer has a label', hours: 'it is opening time' }, field: 'Name of the answer', value: 'Words, separated by commas', from: 'From', to: 'To', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], hour: (h) => `${h}:00`, cameroon: 'Cameroon time.',
     rule: { field_is: (r) => `"${r.field}" contains: ${r.value}`, field_known: (r) => `"${r.field}" is already known`, label: (_, l) => `Label: ${l}`, hours: (r, d) => `${d}, ${r.from}:00 to ${r.to}:00` },
-    form: 'Form', formText: 'Text above the button (optional: otherwise the form’s own)', afterForm: 'Once filled in', needForm: 'First create a form in Automation, Forms tab.', tryForm: 'Press to fill it in (trial)', needLabel: 'First create a label in the inbox settings.', tryStart: 'Write as a customer would. Nothing is sent.', tryPlaceholder: 'Your message', tryAi: 'Here, the AI answers using your documents.', tryStaff: 'Here, someone from your team takes over.', trySaved: (f, v) => `Kept: ${f} = ${v}`,
+    catalogueText: 'Text above the catalogue', catalogueDefault: 'Here is our catalogue.', form: 'Form', formText: 'Text above the button (optional: otherwise the form’s own)', afterForm: 'Once filled in', needForm: 'First create a form in Automation, Forms tab.', tryForm: 'Press to fill it in (trial)', needLabel: 'First create a label in the inbox settings.', tryStart: 'Write as a customer would. Nothing is sent.', tryPlaceholder: 'Your message', tryAi: 'Here, the AI answers using your documents.', tryStaff: 'Here, someone from your team takes over.', trySaved: (f, v) => `Kept: ${f} = ${v}`,
     errors: {
       bad_request: 'Give the chatbot a name, and 30 words at most.', limit: 'Maximum number of chatbots reached. Delete one first.', flow_steps: 'This block is incomplete: check the text, the buttons (20 letters at most) and the name of the answer.', flow_stop_word: 'STOP and similar words are for refusing offers. Choose another word.',
       flow_no_start: 'In the Start block, give at least one word, or tick "first message".', flow_same_option: 'Two buttons of this message have the same text.', flow_too_long: 'From this block, the bot would send more than 5 messages without waiting for the customer, or go round in circles. Add a question or buttons.', too_many: '40 blocks at most.', no_form: 'First create a form.'
     }
   }
 };
-const ICONS = { start: '▶', message: '✉', question: '?', form: '▤', condition: '⑂' };
+const ICONS = { start: '▶', message: '✉', question: '?', form: '▤', catalogue: '🛒', condition: '⑂' };
 const START = 'start';
 const WIDTH = 230;
 const MAX_STEPS = 40;
@@ -50,6 +50,7 @@ let wrong = null; // the block the server refused
 let past = []; // earlier versions, for Undo
 let labels = [];
 let forms = [];
+let catalogue = false; // the client has a WhatsApp catalogue (Automation, Sales tab)
 let otherFields = []; // answers other chatbots of this client keep
 let businessName = '';
 
@@ -87,6 +88,7 @@ function newStep(type, x, y) {
   if (type === 'condition') return { ...base, type, rule: { test: 'hours', from: 8, to: 18, days: [1, 2, 3, 4, 5, 6] }, yes: 'ai', no: 'ai' };
   if (type === 'question') return { ...base, type, text: '', save_as: '', next: 'ai' };
   if (type === 'form') return { ...base, type, form_id: forms[0].id, text: '', next: 'ai' };
+  if (type === 'catalogue') return { ...base, type, text: t.catalogueDefault, next: 'ai' };
   return { ...base, text: '', options: [] };
 }
 function addStep(type, x, y, connect) {
@@ -282,7 +284,7 @@ function dragLine(event, id, port) {
   });
 }
 function renderPalette() {
-  $('palette').replaceChildren(...['message', 'question', 'form', 'condition'].map((type) => {
+  $('palette').replaceChildren(...['message', 'question', 'form', ...(catalogue ? ['catalogue'] : []), 'condition'].map((type) => {
     const node = el('button');
     node.type = 'button';
     node.title = t.add(t.types[type]);
@@ -369,6 +371,7 @@ function renderPanel() {
   if (!step) parts.push(...startPanel());
   else if (type === 'condition') parts.push(...conditionPanel(step));
   else if (type === 'form') parts.push(...formPanel(step));
+  else if (type === 'catalogue') parts.push(field(t.catalogueText, input('textarea', step.text, (v) => { step.text = v; }, { rows: 4, maxLength: 1024 })), field(t.after, targetChoice(step.id, portsOf(step)[0])));
   else parts.push(...messagePanel(step, type));
   if (step) parts.push(button(t.remove, 'link', () => removeStep(step.id)));
   $('panel').replaceChildren(...parts);
@@ -558,6 +561,7 @@ $('lang').addEventListener('click', () => {
   const [setup, { flows }] = await Promise.all([api('GET', '/setup'), api('GET', '/automation')]);
   labels = setup.labels;
   forms = setup.forms;
+  catalogue = setup.catalogue;
   otherFields = [...new Set(flows.flatMap((f) => f.steps.map((s) => s.save_as)).filter(Boolean))];
   const found = flows.find((f) => f.id === flowId);
   if (flowId && !found) { flowId = null; history.replaceState(null, '', '/builder'); }

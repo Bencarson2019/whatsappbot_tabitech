@@ -26,6 +26,7 @@
         <button type="button" data-tab="flows" aria-pressed="false" data-t="flows"></button>
         <button type="button" data-tab="forms" aria-pressed="false" data-t="forms"></button>
         <button type="button" data-tab="followups" aria-pressed="false" data-t="followups"></button>
+        <button type="button" data-tab="sales" aria-pressed="false" data-t="sales"></button>
         <button type="button" data-tab="settings" aria-pressed="false" data-t="settings"></button>
       </div>
       <p id="error" class="error" role="alert"></p>
@@ -91,6 +92,34 @@
         <ul id="followup-list" class="cards"></ul>
       </section>
 
+      <section id="sales" hidden>
+        <form id="sales-form" hidden>
+          <div class="card">
+            <h2 data-t="catalogueTitle"></h2>
+            <label class="check"><input name="catalogue_on" type="checkbox"/><span data-t="catalogueOn"></span></label>
+            <p class="hint" data-t="catalogueHelp"></p>
+          </div>
+          <div class="card">
+            <h2 data-t="payTitle"></h2>
+            <p class="hint" data-t="payHelp"></p>
+            <label><span data-t="provider"></span><select name="provider"></select></label>
+            <label id="pay-instructions"><span data-t="instructions"></span><textarea name="instructions" rows="3" maxlength="500"></textarea></label>
+            <div id="pay-tranzak">
+              <label><span data-t="appId"></span><input name="app_id" maxlength="100" autocomplete="off"/></label>
+              <label><span data-t="appKey"></span><input name="app_key" type="password" maxlength="300" autocomplete="new-password"/></label>
+              <p class="hint" data-t="keyHelp"></p>
+            </div>
+          </div>
+          <button class="primary" type="submit" data-t="save"></button>
+        </form>
+        <h2 data-t="adsTitle"></h2>
+        <p class="hint" data-t="adsHelp"></p>
+        <ul id="ad-list" class="cards"></ul>
+        <h2 data-t="ordersTitle"></h2>
+        <ul id="order-list" class="cards"></ul>
+        <button id="older-orders" class="link" type="button" data-t="olderOrders" hidden></button>
+      </section>
+
       <section id="settings" hidden>
         <form id="settings-form">
           <div class="card">
@@ -113,5 +142,6 @@
   </div>
   <script src="/shared.js" defer></script>
   <script src="/automation.js" defer></script>
+  <script src="/sales.js" defer></script>
 </body>
 </html>

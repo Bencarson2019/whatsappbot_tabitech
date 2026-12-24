@@ -16,6 +16,7 @@ import { createBillingNoticeSender } from './billing-notices.js';
 import { registerOnboardingRoute } from './onboarding.js';
 import { createAutomationRunner } from './automation-runner.js';
 import { createCampaignSender } from './campaign-sender.js';
+import { createPaymentRunner, createPayments } from './lib/orders.js';
 import { registerInboxRoutes, registerInboxAdminRoutes } from './inbox.js';
 import { createMailerFromEnv } from './lib/mailer.js';
 import { registerPortalRoutes } from './portal.js';
@@ -98,11 +99,17 @@ const tokenResolver = tokenKeyRing
   ? createTokenResolver({ runtimePool, keyRing: tokenKeyRing, fallbackToken: WHATSAPP_TOKEN || null })
   : null;
 console.log(`per-tenant WhatsApp tokens: ${tokenKeyRing ? `on (active key ${tokenKeyRing.activeKeyId})` : 'off (WHATSAPP_TOKEN for every tenant)'}`);
+// Payment links on each client's own Tranzak account. Their secret keys are stored with WA_TOKEN_KEYS.
+const payments = createPayments({
+  pool: runtimePool, keyRing: tokenKeyRing, publicBaseUrl: process.env.PUBLIC_BASE_URL || null, baseUrl: process.env.TRANZAK_API_BASE
+});
+console.log(`payment links for clients' customers: ${payments.available ? 'on' : 'off (needs WA_TOKEN_KEYS and PUBLIC_BASE_URL)'}`);
 const { processEvent, processStatus, processPreference, getToken, sendWhatsAppMessage, sendWhatsAppText, sendWhatsAppFile, uploadWhatsAppFile, fetchWhatsAppFile } = createPipeline({
   runtimePool,
   ingressPool,
   transcriber,
   tokenResolver,
+  payments,
   config: {
     whatsappToken: WHATSAPP_TOKEN,
     graphVersion: GRAPH_API_VERSION,
@@ -234,6 +241,8 @@ campaignSender.start();
 const eventHosts = (process.env.EVENT_HOSTS || 'pabbly.com').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
 const automationRunner = createAutomationRunner({ pool: runtimePool, sendWhatsAppMessage, mediaFor, plans: campaignPlans, fromHour, toHour, eventHosts });
 automationRunner.start();
+const paymentRunner = createPaymentRunner({ pool: runtimePool, payments, sendWhatsAppMessage });
+paymentRunner.start();
 registerInboxRoutes(app, runtimePool, {
   campaigns: {
     getToken, sendWhatsAppMessage, mediaFor, appId: META_APP_ID || null, graphVersion: GRAPH_API_VERSION, plans: campaignPlans, hours: [fromHour, toHour],
@@ -241,6 +250,7 @@ registerInboxRoutes(app, runtimePool, {
   },
   automation: { plans: campaignPlans, hours: [fromHour, toHour], eventHosts },
   forms: { getToken, sendWhatsAppMessage, graphVersion: GRAPH_API_VERSION },
+  sales: { pool: runtimePool, payments, keyRing: tokenKeyRing, sendWhatsAppMessage },
   connect: { signup, keyRing: tokenKeyRing, tokenResolver, getToken, graphVersion: GRAPH_API_VERSION },
   sendWhatsAppText, sendWhatsAppFile, fetchWhatsAppFile, mailer, maxStoredBytes: Number(process.env.INBOX_FILES_MAX_MB || 1024) * 1024 * 1024
 });
@@ -282,7 +292,7 @@ async function shutdown(signal) {
   console.log(`${signal} received, finishing ${queue.size()} queued event(s)`);
   server.close();
   server.closeIdleConnections();
-  await Promise.all([campaignSender.stop(), automationRunner.stop()]);
+  await Promise.all([campaignSender.stop(), automationRunner.stop(), paymentRunner.stop()]);
   const drained = await queue.drain(Number(SHUTDOWN_TIMEOUT_MS));
   if (!drained) console.error(`stopped with ${queue.size()} event(s) unfinished`);
   await Promise.allSettled(pools.map((pool) => pool.end()));

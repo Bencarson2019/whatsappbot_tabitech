@@ -218,3 +218,10 @@ a.primary.button { border-color: var(--accent); color: var(--panel); }
 .answer { border-bottom: 1px solid var(--line); padding: .4rem 0; }
 .answer .fields { margin: .3rem 0; }
 #question-list textarea { width: 100%; }
+
+.pay-request { display: grid; gap: .5rem; padding: .5rem .75rem; }
+.pay-request label { display: grid; gap: .2rem; font-size: .9rem; }
+.order-items { margin: .25rem 0; padding-left: 1.1rem; }
+.quick:has(.pay-request) { max-height: none; }
+#sales h2 { margin-top: 1.5rem; }
+#sales .card h2 { margin-top: 0; }

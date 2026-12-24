@@ -6,6 +6,7 @@ import { registerInboxTools } from './inbox-tools.js';
 import { registerCampaignRoutes } from './campaigns.js';
 import { registerAutomationRoutes } from './automation.js';
 import { registerFormRoutes } from './forms.js';
+import { registerSalesRoutes } from './sales.js';
 import { registerConnectRoutes } from './connect-whatsapp.js';
 import {
   MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, clearSessionCookie, hashPassword, hashToken, newToken, readLanguage, readSessionToken,
@@ -36,7 +37,9 @@ const CONVERSATION = `c.id, c.profile_name, c.wa_id, c.last_message_at, ${PAUSED
   ${UNREAD} AS unread, ${WINDOW_OPEN} AS can_reply, c.last_user_msg_at + INTERVAL '24 hours' AS window_ends_at,
   c.last_phone_number_id IS NOT NULL AS has_number, taker.display_name AS taken_over_by, CASE WHEN ${PAUSED} THEN c.paused_by_user_id END AS assigned_to,
   ARRAY(SELECT cl.label_id FROM wa_contact_labels cl WHERE cl.contact_id = c.id AND cl.tenant_id = c.tenant_id) AS label_ids,
-  c.marketing_status, c.custom_fields AS fields`;
+  c.marketing_status, c.custom_fields AS fields,
+  (SELECT jsonb_build_object('headline', a.headline, 'url', a.ad_url) FROM wa_ad_referrals a WHERE a.tenant_id = c.tenant_id AND a.contact_id = c.id
+   ORDER BY a.created_at DESC LIMIT 1) AS ad`;
 const TAKER_JOIN = 'LEFT JOIN portal_users taker ON taker.id = c.paused_by_user_id AND taker.tenant_id = c.tenant_id';
 const SENDER = `COALESCE(m.sender_type, CASE m.role WHEN 'user' THEN 'customer' ELSE 'bot' END)`;
 
@@ -80,12 +83,13 @@ async function insertStaff(client, tenantId, { email, displayName, role }) {
  * sendWhatsAppFile and fetchWhatsAppFile (ingress/pipeline.js) send and open photos and documents.
  * campaigns, automation: options for registerCampaignRoutes and registerAutomationRoutes; without them those routes do not exist.
  * forms: options for registerFormRoutes (forms inside WhatsApp); without it those routes do not exist.
+ * sales: options for registerSalesRoutes (catalogue, orders, payments); without it those routes do not exist.
  * connect: options for registerConnectRoutes (linking a WhatsApp number); without it those routes do not exist.
  * maxStoredBytes: files kept per client; past it, files still open but are no longer saved.
  * mailer (ingress/lib/mailer.js) sends password reset codes; without it "Forgot password" is off.
  */
 export function registerInboxRoutes(app, runtimePool, {
-  sendWhatsAppText, sendWhatsAppFile, fetchWhatsAppFile, mailer = null, maxStoredBytes = 1024 ** 3, campaigns = null, automation = null, connect = null, forms = null
+  sendWhatsAppText, sendWhatsAppFile, fetchWhatsAppFile, mailer = null, maxStoredBytes = 1024 ** 3, campaigns = null, automation = null, connect = null, forms = null, sales = null
 }) {
   const ipLimiter = createRateLimiter({ windowMs: 60_000, max: 1200, name: 'inbox-ip' });
   const loginIpLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: 60, name: 'inbox-login-ip' });
@@ -428,6 +432,7 @@ export function registerInboxRoutes(app, runtimePool, {
   }));
 
   if (forms) registerFormRoutes(router, { ...helpers, sendAsStaff }, forms);
+  if (sales) registerSalesRoutes(router, { ...helpers, sendAsStaff }, sales);
 
   // ---------------------------------------------------------------- photos and documents
   /** Saves a file with its message unless the client's storage is full. */
