@@ -13,6 +13,7 @@ const T = {
     allLabels: 'Toutes les étiquettes', labelsTitle: 'Étiquettes', labelsHelp: 'Pour classer les clients, par exemple « VIP » ou « À relancer ». Supprimer une étiquette la retire de tous les clients.', color: 'Couleur', add: 'Ajouter',
     colors: { grey: 'Gris', green: 'Vert', blue: 'Bleu', amber: 'Orange', red: 'Rouge', violet: 'Violet' },
     quickTitle: 'Réponses rapides', quickHelp: 'Dans une conversation, tapez / puis le raccourci pour insérer la réponse.', shortcut: 'Raccourci (sans espace)', message: 'Message',
+    exportOne: 'Exporter cette conversation (Excel)', exportTitle: 'Exporter les conversations', exportHelp: 'Un fichier Excel avec tous les messages encore gardés (90 jours). Les notes internes et les fichiers n’y sont pas. Ce fichier contient des données de vos clients : gardez-le en lieu sûr.', exportFrom: 'Du (vide = depuis le début)', exportTo: 'Au (vide = aujourd’hui)', exportAll: 'Télécharger le fichier Excel',
     attach: 'Joindre une photo ou un document', sendForm: 'Envoyer un formulaire', fromAd: 'Venu par la publicité :', unnamedAd: '(sans titre)', sendMore: 'Envoyer un formulaire, le catalogue ou une demande de paiement', sendCatalogue: 'Envoyer le catalogue', askPayment: 'Demander un paiement', amount: 'Montant (FCFA)', what: 'Pour quoi ?', sendRequest: 'Envoyer la demande', removeFile: 'Retirer', caption: 'Légende (facultatif)…', openFile: 'Ouvrir le fichier', fileExpired: "Fichier supprimé par WhatsApp : il n'a pas été ouvert dans les 7 jours.", fileUnavailable: "Le fichier n'a pas pu être ouvert. Il est peut-être trop lourd (plus de 16 Mo).",
     team: 'Équipe', all: 'Toutes', needsPerson: 'À traiter', unread: 'Non lues', search: 'Rechercher un nom ou un numéro', more: 'Afficher plus',
     pickOne: 'Choisissez une conversation.', none: 'Aucune conversation ici.', send: 'Envoyer', close: 'Fermer', offline: 'Connexion perdue. Nouvel essai en cours…',
@@ -33,6 +34,7 @@ const T = {
     roles: { owner: 'Propriétaire', manager: 'Responsable', agent: 'Agent' }, off: 'désactivé', pending: 'lien envoyé, pas encore utilisé', newLink: 'Nouveau lien', disable: 'Désactiver', enable: 'Réactiver',
     alert: (n) => `${n} client(s) à traiter`,
     errors: {
+      export_empty: 'Aucun message pour cette période.', export_too_big: 'Trop de messages pour un seul fichier. Choisissez une période plus courte.', bad_period: 'La date de début doit être avant la date de fin.',
       bad_code: 'Code incorrect ou expiré. Après 5 essais, demandez un nouveau code.', bad_login: 'E-mail ou mot de passe incorrect.', bad_invite: 'Ce lien a expiré ou a déjà servi. Demandez-en un nouveau.', bad_password: 'Le mot de passe doit avoir au moins 10 caractères.',
       no_payments: 'Réglez d’abord les paiements dans Automatisation, onglet Ventes.', assigned_elsewhere: 'Non envoyé : un collègue vient de prendre cette conversation. Appuyez encore sur Envoyer pour la reprendre.', file_type: 'Ce type de fichier ne peut pas être envoyé. Utilisez une photo, une vidéo MP4, un PDF ou un document Office.', file_too_large: 'Fichier trop lourd : 5 Mo maximum pour une photo, 16 Mo pour le reste.', name_taken: 'Ce nom existe déjà.', limit: 'Nombre maximum atteint.', not_found: 'Introuvable. Actualisez la page.',
       email_taken: 'Cet e-mail a déjà un accès.', forbidden: "Vous n'avez pas ce droit.", other: 'Une erreur est survenue. Réessayez.', rate: 'Trop de tentatives. Patientez quelques minutes.'
@@ -49,6 +51,7 @@ const T = {
     allLabels: 'All labels', labelsTitle: 'Labels', labelsHelp: 'To sort customers, for example "VIP" or "Call back". Deleting a label removes it from every customer.', color: 'Colour', add: 'Add',
     colors: { grey: 'Grey', green: 'Green', blue: 'Blue', amber: 'Orange', red: 'Red', violet: 'Violet' },
     quickTitle: 'Quick replies', quickHelp: 'In a conversation, type / and the shortcut to insert the reply.', shortcut: 'Shortcut (no spaces)', message: 'Message',
+    exportOne: 'Export this conversation (Excel)', exportTitle: 'Export conversations', exportHelp: 'An Excel file with every message still kept (90 days). Internal notes and files are not in it. This file holds your customers\' data: keep it safe.', exportFrom: 'From (empty = the beginning)', exportTo: 'To (empty = today)', exportAll: 'Download the Excel file',
     attach: 'Attach a photo or document', sendForm: 'Send a form', fromAd: 'Came from the ad:', unnamedAd: '(no title)', sendMore: 'Send a form, the catalogue or a payment request', sendCatalogue: 'Send the catalogue', askPayment: 'Request a payment', amount: 'Amount (FCFA)', what: 'What for?', sendRequest: 'Send the request', removeFile: 'Remove', caption: 'Caption (optional)…', openFile: 'Open file', fileExpired: 'File deleted by WhatsApp: it was not opened within 7 days.', fileUnavailable: 'The file could not be opened. It may be too large (over 16 MB).',
     team: 'Team', all: 'All', needsPerson: 'Needs you', unread: 'Unread', search: 'Search a name or number', more: 'Show more',
     pickOne: 'Pick a conversation.', none: 'No conversations here.', send: 'Send', close: 'Close', offline: 'Connection lost. Trying again…',
@@ -69,6 +72,7 @@ const T = {
     roles: { owner: 'Owner', manager: 'Manager', agent: 'Agent' }, off: 'switched off', pending: 'link sent, not used yet', newLink: 'New link', disable: 'Switch off', enable: 'Switch on',
     alert: (n) => `${n} customer(s) need you`,
     errors: {
+      export_empty: 'No messages in this period.', export_too_big: 'Too many messages for one file. Choose a shorter period.', bad_period: 'The start date must be before the end date.',
       bad_code: 'Wrong or expired code. After 5 tries, ask for a new code.', bad_login: 'Wrong email or password.', bad_invite: 'This link has expired or was already used. Ask for a new one.', bad_password: 'The password needs at least 10 characters.',
       no_payments: 'First set up payments in Automation, Sales tab.', assigned_elsewhere: 'Not sent: a colleague has just taken this conversation. Press Send again to take it from them.', file_type: 'This type of file cannot be sent. Use a photo, an MP4 video, a PDF or an Office document.', file_too_large: 'File too large: 5 MB at most for a photo, 16 MB for anything else.', name_taken: 'This name already exists.', limit: 'You have reached the maximum number.', not_found: 'Not found. Reload the page.',
       email_taken: 'This email already has a login.', forbidden: 'You are not allowed to do that.', other: 'Something went wrong. Please try again.', rate: 'Too many attempts. Wait a few minutes.'
@@ -222,6 +226,7 @@ async function start() {
   $('app').hidden = false;
   $('business').textContent = me.business_name;
   $('open-staff').hidden = $('open-campaigns').hidden = $('open-automation').hidden = me.role === 'agent';
+  $('export-one').hidden = me.role === 'agent';
   $('open-connect').hidden = me.role !== 'owner';
   $('needs-number').hidden = !me.needs_number;
   lastNeeds = null;
@@ -573,6 +578,39 @@ $('note-form').addEventListener('submit', (event) => {
     await api('POST', `/conversations/${id}/notes`, { body: event.target.elements.body.value });
     event.target.reset();
   });
+});
+
+// ---------------------------------------------------------------- export
+/** Saves conversations as an Excel file. Read whole first, so a broken download is an error, not half a file. */
+async function exportChats(params, name) {
+  const res = await fetch(`/api/inbox/export?${new URLSearchParams(params)}`);
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    if (data.error === 'signed_out') showLogin();
+    throw new ApiError(res.status === 429 ? 'rate' : data.error, res.status);
+  }
+  const a = el('a');
+  a.href = URL.createObjectURL(await res.blob());
+  a.download = `${name}-${new Intl.DateTimeFormat('sv-SE').format(new Date())}.xlsx`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+}
+$('export-one').addEventListener('click', async () => {
+  const c = thread.conversation;
+  $('export-one').disabled = true;
+  $('composer-error').textContent = '';
+  try { await exportChats({ contact: c.id }, `conversation-${c.wa_id ?? 'client'}`); } catch (err) { $('composer-error').textContent = errorText(err); }
+  $('export-one').disabled = false;
+});
+$('export-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = event.target.querySelector('button');
+  const { from, to } = Object.fromEntries(new FormData(event.target));
+  $('staff-error').textContent = '';
+  if (from && to && from > to) { $('staff-error').textContent = t.errors.bad_period; return; }
+  button.disabled = true;
+  try { await exportChats({ from, to }, 'conversations'); } catch (err) { $('staff-error').textContent = errorText(err); }
+  button.disabled = false;
 });
 
 let renderedKey = '';
