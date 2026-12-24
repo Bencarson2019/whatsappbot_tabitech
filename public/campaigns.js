@@ -1,7 +1,10 @@
 // Campaigns, contacts and templates for owners and managers. Helpers are in shared.js.
 const T = {
   fr: {
-    linkTab: 'Lien et QR code', picture: 'Image envoyée avec le message (JPG ou PNG, 5 Mo max.)', pictureOptional: 'Image en haut du message (facultatif, JPG ou PNG, 5 Mo max.)', withPicture: 'Avec une image',
+    linkTab: 'Lien, QR code et bouton', siteButton: 'Bouton pour votre site web', siteButtonHelp: 'Copiez ce code et collez-le dans votre site, juste avant </body> (WordPress, Wix et d’autres ont une case « code personnalisé »). Un bouton WhatsApp apparaît alors sur vos pages, avec le message choisi plus haut.',
+    buttonLanguage: 'Langue du bouton', buttonLanguages: { '': 'Celle de la page', fr: 'Français', en: 'English' }, buttonSide: 'Position', buttonSides: { right: 'En bas à droite', left: 'En bas à gauche' }, buttonCode: 'Code à coller', copyCode: 'Copier le code', codeCopied: 'Code copié.', tryButton: 'Voir le bouton sur cette page',
+    aiTitle: 'Écrire avec l’IA (facultatif)', aiAsk: 'Que voulez-vous dire à vos clients ?', aiPlaceholder: 'Ex. : -20 % sur les pagnes jusqu’à samedi à la boutique d’Akwa', aiWrite: 'Proposer un texte', aiWriting: 'Rédaction en cours…',
+    aiHelp: 'L’IA remplit le formulaire dans la langue choisie. Vous relisez avant l’envoi à WhatsApp. Compte pour une réponse IA de votre formule.', aiDone: 'Texte proposé ci-dessous. Vérifiez les prix, les dates et les exemples avant l’envoi.', aiReplace: 'Appuyer encore pour remplacer votre texte', picture: 'Image envoyée avec le message (JPG ou PNG, 5 Mo max.)', pictureOptional: 'Image en haut du message (facultatif, JPG ou PNG, 5 Mo max.)', withPicture: 'Avec une image',
     linkButton: 'Bouton vers une page (facultatif)', linkText: 'Texte du bouton (25 lettres max.), ex. : Voir la boutique', linkUrl: 'Adresse de la page',
     linkHelp: 'Un lien et un QR code qui ouvrent une discussion WhatsApp avec vous. Imprimez-le pour votre comptoir, vos factures ou vos affiches, ou mettez le lien sur Facebook et votre site.',
     number: 'Votre numéro', firstText: 'Message déjà écrit pour le client (facultatif)', firstTextHelp: 'Le client n’a plus qu’à appuyer sur Envoyer. Un mot de votre chatbot, par exemple « Bonjour », le lance aussitôt.', makeCode: 'Créer le lien et le QR code',
@@ -37,6 +40,7 @@ const T = {
     submitTemplate: 'Envoyer à WhatsApp pour approbation', submitted: "Modèle envoyé à WhatsApp. Actualisez plus tard pour voir la réponse.", refresh: 'Actualiser', remove: 'Supprimer', removed: 'Modèle supprimé.',
     templateStatus: { APPROVED: 'Approuvé', PENDING: 'En vérification', REJECTED: 'Refusé', PAUSED: 'Suspendu', DISABLED: 'Désactivé' }, unsupported: 'Ne peut pas servir ici : vidéo, document, lien variable ou bouton spécial.',
     errors: {
+      no_quota: 'Vous avez utilisé toutes les réponses IA de votre formule. Écrivez le texte vous-même ou contactez Tabitech.', draft_refused: 'L’IA n’a pas écrit ce message : il doit s’adresser à vos clients et respecter les règles de WhatsApp (pas d’alcool, de médicaments, de jeux d’argent…). Reformulez votre demande.', draft_failed: 'L’IA n’a pas pu écrire le texte. Réessayez ; cet essai n’est pas compté.',
       picture_type: 'Choisissez une image JPG ou PNG de 5 Mo au maximum.', too_many_pictures: 'Trop d’images enregistrées. Supprimez des modèles inutilisés.', missing_picture: 'Ce modèle a besoin d’une image. Choisissez-la.', no_number: 'Votre numéro WhatsApp n’est pas encore enregistré. Contactez Tabitech.',
       pictures_off: 'Les modèles avec image ne sont pas encore activés. Contactez Tabitech, ou créez le modèle dans WhatsApp Manager : il apparaîtra ici.',
       no_people: "Personne ne correspond : aucun de ces clients n'a accepté vos offres.", bad_phone: 'Numéro incorrect. Exemple : 675 61 18 46 ou +33 6 12 34 56 78.', campaign_state: 'Cette campagne a changé entre-temps.',
@@ -45,7 +49,10 @@ const T = {
     }
   },
   en: {
-    linkTab: 'Link and QR code', picture: 'Picture sent with the message (JPG or PNG, 5 MB at most)', pictureOptional: 'Picture at the top of the message (optional, JPG or PNG, 5 MB at most)', withPicture: 'With a picture',
+    linkTab: 'Link, QR code and button', siteButton: 'Button for your website', siteButtonHelp: 'Copy this code and paste it into your website, just before </body> (WordPress, Wix and others have a "custom code" box). A WhatsApp button then shows on your pages, with the message chosen above.',
+    buttonLanguage: 'Language of the button', buttonLanguages: { '': 'Same as the page', fr: 'Français', en: 'English' }, buttonSide: 'Position', buttonSides: { right: 'Bottom right', left: 'Bottom left' }, buttonCode: 'Code to paste', copyCode: 'Copy the code', codeCopied: 'Code copied.', tryButton: 'Show the button on this page',
+    aiTitle: 'Write with AI (optional)', aiAsk: 'What do you want to tell your customers?', aiPlaceholder: 'E.g. 20% off fabrics until Saturday at the Akwa shop', aiWrite: 'Suggest a text', aiWriting: 'Writing…',
+    aiHelp: 'The AI fills in the form in the language you chose. You read it before it goes to WhatsApp. Counts as one AI reply of your plan.', aiDone: 'Text suggested below. Check prices, dates and examples before you send it.', aiReplace: 'Press again to replace your text', picture: 'Picture sent with the message (JPG or PNG, 5 MB at most)', pictureOptional: 'Picture at the top of the message (optional, JPG or PNG, 5 MB at most)', withPicture: 'With a picture',
     linkButton: 'Button that opens a page (optional)', linkText: 'Button text (25 letters at most), e.g. Visit the shop', linkUrl: 'Address of the page',
     linkHelp: 'A link and a QR code that open a WhatsApp chat with you. Print it for your counter, invoices or posters, or put the link on Facebook and your website.',
     number: 'Your number', firstText: 'Message already written for the customer (optional)', firstTextHelp: 'The customer only has to press Send. A word of your chatbot, for example "Hello", starts it straight away.', makeCode: 'Create the link and QR code',
@@ -81,6 +88,7 @@ const T = {
     submitTemplate: 'Send to WhatsApp for approval', submitted: 'Template sent to WhatsApp. Refresh later to see the answer.', refresh: 'Refresh', remove: 'Delete', removed: 'Template deleted.',
     templateStatus: { APPROVED: 'Approved', PENDING: 'Being checked', REJECTED: 'Refused', PAUSED: 'Paused', DISABLED: 'Disabled' }, unsupported: 'Cannot be used here: video, document, variable link or special button.',
     errors: {
+      no_quota: 'You have used all the AI replies of your plan. Write the text yourself or contact Tabitech.', draft_refused: 'The AI did not write this message: it must be for your customers and follow WhatsApp\'s rules (no alcohol, medicines, gambling…). Describe it differently.', draft_failed: 'The AI could not write the text. Try again; this attempt is not counted.',
       picture_type: 'Choose a JPG or PNG picture of 5 MB at most.', too_many_pictures: 'Too many pictures stored. Delete templates you no longer use.', missing_picture: 'This template needs a picture. Choose one.', no_number: 'Your WhatsApp number is not registered yet. Contact Tabitech.',
       pictures_off: 'Templates with a picture are not switched on yet. Contact Tabitech, or create the template in WhatsApp Manager: it will show here.',
       no_people: 'Nobody matches: none of these customers agreed to your offers.', bad_phone: 'Wrong number. Example: 675 61 18 46 or +33 6 12 34 56 78.', campaign_state: 'This campaign has changed in the meantime.',
@@ -109,6 +117,9 @@ function applyLanguage() {
   $('consent-filter').setAttribute('aria-label', t.consent.opted_in);
   $('import-form').elements.consent.placeholder = t.consentPlaceholder;
   options($('consent-filter'), Object.entries(t.consent));
+  $('ai-ask').placeholder = t.aiPlaceholder;
+  options($('button-language'), Object.entries(t.buttonLanguages));
+  options($('button-side'), Object.entries(t.buttonSides));
   options($('template-form').elements.category, Object.entries(t.categories));
   options($('import-form').elements.label_id, [['', t.noLabel], ...labels.map((l) => [l.id, l.name])]);
   show(null);
@@ -129,6 +140,7 @@ for (const node of $('tabs').querySelectorAll('button')) {
   node.addEventListener('click', () => {
     tab = node.dataset.tab;
     for (const b of $('tabs').querySelectorAll('button')) { b.setAttribute('aria-pressed', String(b === node)); $(b.dataset.tab).hidden = b !== node; }
+    document.getElementById('wa-chat-button')?.remove();
     show(null);
     $('done').textContent = '';
     renderBlocked();
@@ -386,6 +398,34 @@ $('add-variable').addEventListener('click', () => {
   box.focus();
   renderExamples();
 });
+let aiBody = null; // what the AI wrote last; a text the person typed or changed is only replaced after a second press
+let aiSure = false;
+function aiReset() { aiSure = false; $('ai-write').textContent = t.aiWrite; }
+$('ai-write').addEventListener('click', () => {
+  const f = templateForm.elements;
+  const description = $('ai-ask').value.trim();
+  if (!description) { $('ai-ask').focus(); return; }
+  if (f.body.value.trim() && f.body.value !== aiBody && !aiSure) {
+    aiSure = true;
+    $('ai-write').textContent = t.aiReplace;
+    setTimeout(aiReset, 5000);
+    return;
+  }
+  aiReset();
+  $('ai-note').textContent = t.aiWriting;
+  busy($('ai-write'), async () => {
+    try {
+      const draft = await api('POST', '/templates/draft', { description, language: f.language.value });
+      f.name.value = draft.name;
+      f.category.value = draft.category;
+      f.footer.value = draft.footer;
+      f.body.value = aiBody = draft.body;
+      renderExamples();
+      $('examples').querySelectorAll('input').forEach((input, i) => { input.value = draft.examples[i] ?? ''; });
+      $('ai-note').textContent = t.aiDone;
+    } catch (err) { $('ai-note').textContent = t.aiHelp; throw err; }
+  });
+});
 templateForm.addEventListener('submit', (event) => {
   event.preventDefault();
   const f = templateForm.elements;
@@ -411,8 +451,11 @@ $('link-form').addEventListener('submit', (event) => {
   busy(event.target.querySelector('[type=submit]'), async () => {
     code = await api('GET', `/qr?phone_number_id=${encodeURIComponent(f.phone_number_id.value)}&text=${encodeURIComponent(f.text.value)}`);
     $('wa-link').value = code.link;
-    $('code').hidden = false;
+    code.text = f.text.value.trim();
+    $('code').hidden = $('site-button').hidden = false;
+    document.getElementById('wa-chat-button')?.remove();
     drawPoster();
+    renderSiteButton();
     $('code').scrollIntoView({ block: 'nearest' });
   });
 });
@@ -469,6 +512,33 @@ $('save-code').addEventListener('click', () => {
 $('copy-link').addEventListener('click', async () => {
   $('wa-link').select();
   try { await navigator.clipboard.writeText(code.link); success(t.copied); } catch { /* selected: the person can copy it */ }
+});
+
+// ---------------------------------------------------------------- button for the client's website
+/** The <script> tag of the button (chat-button.js). The browser writes it out, so quotes in the message are safe. */
+function siteButtonTag() {
+  const tag = el('script');
+  tag.src = `${location.origin}/chat-button.js`;
+  tag.dataset.phone = code.phone.replace(/\D/g, '');
+  if (code.text) tag.dataset.text = code.text;
+  if ($('button-language').value) tag.dataset.language = $('button-language').value;
+  if ($('button-side').value === 'left') tag.dataset.side = 'left';
+  tag.setAttribute('async', '');
+  return tag;
+}
+// Accents and emoji are written as codes, so they survive a website that is not in UTF-8.
+function renderSiteButton() {
+  $('button-code').value = siteButtonTag().outerHTML.replace('async=""', 'async').replace(/[^\x20-\x7e]/gu, (c) => `&#${c.codePointAt(0)};`);
+}
+for (const id of ['button-language', 'button-side']) $(id).addEventListener('change', renderSiteButton);
+$('copy-button').addEventListener('click', async () => {
+  $('button-code').select();
+  try { await navigator.clipboard.writeText($('button-code').value); success(t.codeCopied); } catch { /* selected: the person can copy it */ }
+});
+$('try-button').addEventListener('click', () => {
+  const tag = siteButtonTag();
+  tag.addEventListener('load', () => tag.remove());
+  document.body.append(tag);
 });
 
 // ---------------------------------------------------------------- start

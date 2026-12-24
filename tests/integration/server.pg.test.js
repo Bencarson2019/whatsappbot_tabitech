@@ -67,6 +67,14 @@ test("only the connect page may run Meta's script", { skip }, async () => {
   assert.doesNotMatch(await csp('/connect'), /unsafe/);
 });
 
+test("the website button can be loaded by other sites and kept for a day", { skip }, async () => {
+  const res = await fetch(`${base}/chat-button.js`);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /javascript/);
+  assert.equal(res.headers.get('cross-origin-resource-policy'), 'cross-origin');
+  assert.equal(res.headers.get('cache-control'), 'public, max-age=86400');
+});
+
 test('the server survives losing its database connections', { skip }, async () => {
   await post(message('wamid.E2E1'));
   await waitFor('FAKE_CLAUDE_CALLED');

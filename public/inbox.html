@@ -101,6 +101,7 @@
           <dl id="fields" class="fields"></dl>
           <ul id="notes" class="notes"></ul>
           <form id="note-form"><textarea name="body" rows="2" maxlength="2000" required></textarea><button type="submit" data-t="addNote"></button></form>
+          <button id="export-one" class="link" type="button" data-t="exportOne" hidden></button>
         </details>
         <div id="messages" class="messages" tabindex="0"></div>
         <ul id="quick" class="quick" hidden></ul>
@@ -153,6 +154,14 @@
         <label><span data-t="shortcut"></span><input name="shortcut" maxlength="31" pattern="/?[^\s\/]+" required/></label>
         <label><span data-t="message"></span><textarea name="body" rows="3" maxlength="4096" required></textarea></label>
         <button class="primary" type="submit" data-t="add"></button>
+      </form>
+    </details>
+    <details name="settings"><summary data-t="exportTitle"></summary>
+      <p class="hint" data-t="exportHelp"></p>
+      <form id="export-form">
+        <label><span data-t="exportFrom"></span><input name="from" type="date"/></label>
+        <label><span data-t="exportTo"></span><input name="to" type="date"/></label>
+        <button class="primary" type="submit" data-t="exportAll"></button>
       </form>
     </details>
   </dialog>

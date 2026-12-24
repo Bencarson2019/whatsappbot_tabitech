@@ -59,6 +59,14 @@ text. A template can also have:
   Without it, a picture template made in WhatsApp Manager still works.
 - **A button that opens a page**: a fixed `https` address.
 
+### Written by the AI
+
+**Write with AI** on the template form turns a short description into a name, a type, a text with its examples, and a footer, in French or
+English. It only fills in the form: a manager reads it, changes it and sends it to WhatsApp. The AI is told not to invent prices or dates and
+to refuse subjects WhatsApp forbids. A draft that WhatsApp's rules on fields would refuse is written again once. Each draft counts as one AI
+reply of the client's plan, given back when nothing was written; at most 20 tries an hour per client. It uses `ANTHROPIC_MODEL`.
+Only the client's business name and the description are sent to Claude.
+
 Not supported yet: video and document headers, links with variables, special buttons; those templates are listed but cannot be used.
 
 ## Results
@@ -70,9 +78,17 @@ minimum: customers can switch read receipts off.
 
 ## Link and QR code
 
-The **Link and QR code** tab works on every plan. It makes a `https://wa.me/...` link to the client's number, with a first message already
+The **Link, QR code and button** tab works on every plan. It makes a `https://wa.me/...` link to the client's number, with a first message already
 written if wanted, a QR code, and an A5 poster in French and English to print. Nothing is stored. A first message that is one of
 the chatbot's words starts the chatbot.
+
+### Button for the client's website
+
+The same tab gives one line of code to paste into the client's own website. It loads `public/chat-button.js`, which shows a WhatsApp button
+in a corner of the page, in French or English (the page's language, or a fixed one). On a phone only the icon shows. The number and the first
+message are in the pasted line itself, so nothing is stored or looked up here, and a client who changes number pastes a new line. The button
+sets no cookie and does not track visitors. It opens WhatsApp; it is not a chat window inside the website. A website with a strict
+security policy (CSP) must allow scripts from this server. If this server is down, the button is missing but the website is not affected.
 
 ## Contacts file
 

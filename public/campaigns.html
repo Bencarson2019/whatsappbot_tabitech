@@ -85,8 +85,14 @@
         <details id="template-new" class="card"><summary data-t="newTemplate"></summary>
           <form id="template-form">
             <p class="hint" data-t="templateHelp"></p>
-            <label><span data-t="templateName"></span><input name="name" maxlength="60" required/></label>
             <label><span data-t="language"></span><select name="language"><option value="fr" lang="fr">Français</option><option value="en" lang="en">English</option></select></label>
+            <fieldset>
+              <legend data-t="aiTitle"></legend>
+              <label><span data-t="aiAsk"></span><textarea id="ai-ask" rows="3" maxlength="600"></textarea></label>
+              <button id="ai-write" type="button" data-t="aiWrite"></button>
+              <p id="ai-note" class="hint" role="status" data-t="aiHelp"></p>
+            </fieldset>
+            <label><span data-t="templateName"></span><input name="name" maxlength="60" required/></label>
             <label><span data-t="category"></span><select name="category"></select></label>
             <label><span data-t="pictureOptional"></span><input name="picture" type="file" accept="image/jpeg,image/png"/></label>
             <label><span data-t="body"></span><textarea name="body" rows="5" maxlength="1024" required></textarea></label>
@@ -119,6 +125,16 @@
           <button id="copy-link" type="button" data-t="copy"></button>
           <canvas id="poster" class="poster" role="img"></canvas>
           <p><button id="save-poster" class="primary" type="button" data-t="savePoster"></button> <button id="save-code" type="button" data-t="saveCode"></button></p>
+        </div>
+        <div id="site-button" class="card" hidden>
+          <h2 data-t="siteButton"></h2>
+          <p class="hint" data-t="siteButtonHelp"></p>
+          <div class="row">
+            <label><span data-t="buttonLanguage"></span><select id="button-language"></select></label>
+            <label><span data-t="buttonSide"></span><select id="button-side"></select></label>
+          </div>
+          <label><span data-t="buttonCode"></span><textarea id="button-code" rows="4" readonly spellcheck="false"></textarea></label>
+          <p><button id="copy-button" class="primary" type="button" data-t="copyCode"></button> <button id="try-button" type="button" data-t="tryButton"></button></p>
         </div>
       </section>
     </main>

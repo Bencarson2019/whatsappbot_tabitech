@@ -45,6 +45,14 @@ WhatsApp allows free text for 24 hours after the customer's last message. After 
   Notes stay as long as the contact does.
 - **Quick replies:** type `/` and the shortcut in the reply box.
 
+## Export
+
+Owners and managers can save conversations as an Excel file: all of them, optionally between two dates (**Settings > Export
+conversations**), or one (under **Labels and notes** in the conversation). One row per message: customer, phone, Cameroon time, who
+wrote, type, text and delivery, in the reader's language, and the client's number when it has several. Internal notes and files are left out, and messages older than 90 days are
+already deleted. Every export is written to the log (`conversations_exported`) with who asked and how many messages. At most 10 per
+person in 10 minutes.
+
 ## Photos, voice notes and documents
 
 Staff can open what customers send and can send photos, MP4 videos, PDFs and Office documents: 5 MB for a photo (large
@@ -106,6 +114,7 @@ They end after 7 idle days or 30 days. Passwords are hashed with scrypt.
 | `GET /conversations/:id?before=` | One conversation, 50 messages at a time |
 | `POST /conversations/:id/messages` | `{ text, client_ref }`; the same `client_ref` (UUID) is sent once |
 | `POST /conversations/:id/takeover`, `/handback`, `/read` | State |
+| `GET /export?contact=&from=&to=` | Excel file (owner, manager); all parameters optional, dates as `YYYY-MM-DD` |
 | `GET /staff`, `POST /staff`, `PATCH /staff/:id`, `POST /staff/:id/invite` | Team (owner, manager) |
 
 Admin: `POST /api/admin/tenants/:tenantId/portal-users` with `{ email, display_name }` and the admin bearer token.
